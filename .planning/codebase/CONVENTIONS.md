@@ -1,122 +1,37 @@
 # Coding Conventions
 
-**Analysis Date:** 2026-03-05
+## Project Architecture & Source Sharing
 
-## Naming Patterns
+- **Windows WPF host (`ClaudeUsageWidget/`)**: `WinExe` targeting `net8.0-windows10.0.22621.0` (`UseWPF=true`, `x64`/`ARM64`). Owns XAML windows/controls (`MainWindow`, `AccountPanel`, `PopupWindow`, `SettingsWindow`, `ContextMenuWindow`, `HistoryChart`), Win32/tray integration (`TopMostEnforcer`, `NotificationService`, `Updater`, `Program.cs`), Windows Registry/ProgramData stores, and shared API/logic sources.
+- **Shared Core (`src/ClaudeUsageWidget.Core/`)**: Class library targeting `net8.0`. Links API and logic files from `ClaudeUsageWidget/` (`AntigravityCliRunner.cs`, `ClaudeApiClient.cs`, `CredentialStore.cs`, `JiraApiClient.cs`, `TogglApiClient.cs`, `Pace.cs`, `UsagePrediction.cs`) via explicit `<Compile Include>` entries in `ClaudeUsageWidget.Core.csproj` (no globbing), and provides Linux XDG JSON implementations (`XdgPaths.cs`, `SettingsStore.cs`, `UsageHistoryStore.cs`, `JiraHistoryStore.cs`, `TogglHistoryStore.cs`).
+- **Linux Daemon (`src/ClaudeUsageWidget.LinuxDaemon/`)**: `Microsoft.NET.Sdk.Web` minimal API (`WebApplication.CreateSlimBuilder()`, `net8.0`) binding `127.0.0.1:43175-43195` and exposing `/health`, `/state`, `/settings`, `/refresh/{service}`, `/update`, `/projects/*`, `/users/jira`, and `/runtime/port`.
+- **KDE Plasma Plasmoid (`plasmoid/`)**: Plasma 6 QML/JS widget (`eu.zrnik.ai-usage-widget`) communicating with the local daemon over `XMLHttpRequest` (`contents/code/api.js`, `contents/ui/*.qml`, `contents/config/*.qml`).
+- **Tests (`tests/ClaudeUsageWidget.Tests/`)**: xUnit test project targeting `net8.0` for Core and daemon logic.
 
-**Files:**
-- PascalCase for all `.cs` files: `ClaudeApiClient.cs`, `CredentialStore.cs`, `WidgetProvider.cs`
-- Files map one-to-one with primary class names
-- No file extension prefixes or suffixes
+## Compiler & Build Conventions
 
-**Classes:**
-- PascalCase for class names: `ClaudeApiClient`, `WidgetProvider`, `OAuthCredential`
-- `sealed` modifier used for non-abstract classes by default
-- `internal` access level for most classes (windows widget provider context)
+- `Directory.Build.props` enables `TreatWarningsAsErrors` across `ClaudeUsageWidget.sln`.
+- Projects enable `<Nullable>enable</Nullable>` and `<ImplicitUsings>enable</ImplicitUsings>`; `ClaudeUsageWidget/GlobalUsings.cs` adds `System.IO`, `System.Linq`, and `System.Net.Http` for the WPF host.
+- Internal types in `ClaudeUsageWidget.Core` are exposed via `[assembly: InternalsVisibleTo(...)]` in `src/ClaudeUsageWidget.Core/Properties/AssemblyInfo.cs` (such as to `ClaudeUsageWidget.LinuxDaemon`).
 
-**Methods:**
-- PascalCase for all methods: `GetUsageAsync()`, `RefreshTokenAsync()`, `LoadCredential()`
-- Async methods suffixed with `Async`: `GetUsageAsync`, `FetchOrgIdAsync`, `UpdateWidgetAsync`
-- Private helper methods prefixed with logical grouping: `FetchOrgIdAsync()`, `FetchUsageAsync()`, `ParseResetTime()`
+## C# Naming & Style
 
-**Properties:**
-- PascalCase for properties: `AccessToken`, `FiveHourUtilization`, `IsActive`
-- Auto-properties with backing fields when modification needed
-- Expression-bodied properties for computed values: `public bool IsExpired =>`
+- **Namespaces**: Shared C# code in `ClaudeUsageWidget/` and `src/ClaudeUsageWidget.Core/` uses file-scoped `namespace ClaudeUsageWidgetProvider;`. `src/ClaudeUsageWidget.LinuxDaemon/Program.cs` uses top-level statements with `using ClaudeUsageWidgetProvider;`.
+- **Files & Types**: PascalCase `.cs` and `.xaml` files matching the primary type (`ClaudeApiClient.cs`, `AccountPanel.xaml.cs`). Non-abstract implementation classes are `internal sealed class` or `internal static class`; WPF windows/controls and shared DTOs (`RateLimitEntry`, `UsageData`, `TogglUsageData`, `JiraUsageData`) are `public` or `public sealed`. Immutable value containers use `sealed record` (`AccountInfo`, `KnownLabel`, `ProcessRunResult`).
+- **Methods & Properties**: PascalCase; async methods carry an `Async` suffix (`GetUsageAsync`, `RefreshClaudeCodexAsync`, `ExecuteWslAsync`). Computed values use expression-bodied properties (`IsExpired => ...`, `Display => ...`).
+- **Fields, Parameters & Constants**: `_camelCase` for private instance fields (`_accounts`, `_cachedUsage`, `_sync`, `_lock`); `PascalCase` for `private const` and `private static readonly` fields (`DefaultTileWidth`, `ProcessTimeout`, `WslCacheLock`); `camelCase` for locals and parameters.
+- **Formatting**: 4-space indentation, Allman braces on types/methods/multi-line blocks, single-line guard clauses (`if (...) return;`), collection expressions (`[]`), and target-typed `new()`.
 
-**Variables:**
-- camelCase for local variables: `widgetId`, `orgId`, `credential`, `remaining`
-- camelCase for parameters: `forceRefresh`, `widgetContext`, `customState`
-- Prefix underscore for private fields: `_cachedOrgId`, `_lastFetchTime`, `_widgets`
-- ALL_CAPS_WITH_UNDERSCORES for constants: `WidgetDefinitionId`, `MinFetchInterval`, `RefreshInterval`
+## Persistence, Concurrency & Error Handling
 
-**Interfaces:**
-- PascalCase with `I` prefix following standard .NET convention: Not extensively used; framework provides `IWidgetProvider`
+- **Dual Storage Sync**: `SettingsStore.cs` and `*HistoryStore.cs` (`UsageHistoryStore`, `JiraHistoryStore`, `TogglHistoryStore`) have separate Windows (Registry `HKCU\Software\ClaudeUsageWidget` + `%ProgramData%\ClaudeUsageWidget\history`) and Linux XDG JSON (`XdgPaths`) implementations. Keep setting keys, defaults, and JSON property names aligned across both, `DaemonRuntime`, and `plasmoid/`.
+- **Atomic File Writes**: Persistence stores serialize JSON to a `.tmp` sibling and replace the target via `File.Move(tmp, targetPath, overwrite: true)`.
+- **Synchronization**: `SemaphoreSlim(1, 1)` gates concurrent refreshes (`_accountsGate`, `_togglGate`, `_jiraGate`, `_antigravityGate`), while `lock (_sync)` / `lock (_lock)` guards shared in-memory state.
+- **Error Handling & Logging**: API clients degrade gracefully, preserve cached data on transient failures, and expose diagnostics via `LastError`. Windows WPF writes crash/diagnostic entries next to the executable (`WriteCrashLog`); Linux daemon writes fatal startup errors to `Console.Error` (e.g., exit code `78` on port exhaustion).
+- **Platform & Review Rules**: Follow `CODING_STANDARDS.md` for WSL/child processes, untrusted JSON parsing, WPF Dispatcher offloading, stale-data caching, and QML bindings.
 
-## Code Style
+## QML & JavaScript (`plasmoid/`)
 
-**Formatting:**
-- No explicit linter config found (no `.editorconfig`, `.stylecop.json`, etc.)
-- Follows implicit C# conventions with consistent spacing
-- 4-space indentation observed throughout
-- Opening braces on same line (K&R style): `public void Method() {`
-- Closing braces on own line
-
-**Linting:**
-- No enforced linter (no configuration for StyleCop, Roslyn analyzers, etc.)
-- Nullable enabled in project: `<Nullable>enable</Nullable>`
-- Implicit usings enabled: `<ImplicitUsings>enable</ImplicitUsings>`
-
-## Import Organization
-
-**Order:**
-1. System namespace imports: `using System.Net;`
-2. System.* derived imports: `using System.Text.Json;`, `using System.Net.Http.Headers;`
-3. Third-party/framework imports: `using Microsoft.Windows.Widgets.Providers;`, `using WinRT;`
-
-**Path Aliases:**
-- Not applicable (no aliases found, single namespace `ClaudeUsageWidgetProvider`)
-
-## Error Handling
-
-**Patterns:**
-- Broad catch blocks with graceful degradation: `catch { return null; }` or `catch { return _cachedUsage; }`
-- No exception logging or re-throwing observed
-- Fallback to cached/stale data on network errors: Returns `_cachedUsage` when `GetUsageAsync` fails
-- Swallowing exceptions in fire-and-forget async operations: `catch { /* swallow */ }`
-- Status code specific handling: `catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)`
-- Null-coalescing for missing data: `doc["key"]?.GetValue<T>() ?? defaultValue`
-
-## Logging
-
-**Framework:** Console logging only
-
-**Patterns:**
-- Minimal logging observed
-- Only `Console.WriteLine()` used in `Program.cs` for console mode indication
-- No structured logging framework (no Serilog, NLog, etc.)
-- Error messages built as strings and serialized to JSON for widget display
-
-## Comments
-
-**When to Comment:**
-- Sparse comments in production code
-- Inline comments for non-obvious logic: `// Return stale data on refresh failure`, `// Re-fetch org ID with new token`
-- Clarifying comments on fields: `// Unix epoch milliseconds`, `// File path for write-back`
-- Comments on constants: `// S_OK` for COM return codes, `// 60s buffer` for timeout handling
-
-**JSDoc/TSDoc:**
-- No XML documentation (`///`) used
-- Not applicable in this Windows widget provider context
-
-## Function Design
-
-**Size:**
-- Functions range from 7-50 lines
-- Larger functions like `GetUsageAsync()` (45 lines) encapsulate complex control flow
-- Helper methods extracted for clarity: `ParseResetTime()`, `BuildUsageData()`, `BuildErrorData()`
-
-**Parameters:**
-- Minimal parameters (1-3 typically)
-- Optional boolean parameters for conditional behavior: `bool forceRefresh = false`
-- Reference/out parameters used only in COM interop: `out IntPtr ppvObject`
-
-**Return Values:**
-- Nullable return types for optional results: `Task<UsageData?>`, `Task<string?>`, `Task<bool>`
-- Boolean returns indicate success/failure: `RefreshTokenAsync()` returns `bool`
-- Async methods return `Task` or `Task<T>`: All I/O operations are async
-
-## Module Design
-
-**Exports:**
-- All public methods are on `internal` classes (Windows provider constraint)
-- No barrel files or index files
-- Single namespace per file: `namespace ClaudeUsageWidgetProvider;`
-- Nested classes used for data transfer: `WidgetInfo` nested in `WidgetProvider`
-
-**Barrel Files:**
-- Not used (single namespace, focused classes)
-
----
-
-*Convention analysis: 2026-03-05*
+- Qt 6 / Plasma 6 QML (`import QtQuick`, `import org.kde.plasma.plasmoid`, `import org.kde.plasma.configuration`).
+- Shared palette constants live in `Style.qml` (`pragma Singleton`); stateless formatters and daemon HTTP calls live in `.pragma library` JS modules (`Format.js`, `api.js`).
+- Config tabs inherit `ConfigPageBase.qml` and map settings schema entries in `contents/config/main.xml`.

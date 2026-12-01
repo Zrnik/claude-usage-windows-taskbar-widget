@@ -1,4 +1,4 @@
-
+﻿
 Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 17
 VisualStudioVersion = 17.0.31903.59
@@ -8,6 +8,8 @@ EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "ClaudeUsageWidget.Core", "src\ClaudeUsageWidget.Core\ClaudeUsageWidget.Core.csproj", "{B58A2589-98E3-45E3-A9EA-0217D3BA6001}"
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "ClaudeUsageWidget.LinuxDaemon", "src\ClaudeUsageWidget.LinuxDaemon\ClaudeUsageWidget.LinuxDaemon.csproj", "{B8457593-40C0-4200-8E29-C3F9D620102F}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "ClaudeUsageWidget.Tests", "tests\ClaudeUsageWidget.Tests\ClaudeUsageWidget.Tests.csproj", "{525CB837-6129-447D-BC96-75CBC489ACFE}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -30,12 +32,28 @@ Global
 		{4D6CD5A0-4F94-48EC-8A89-E4FEAD192FB6}.Release|ARM64.Build.0 = Release|ARM64
 		{4D6CD5A0-4F94-48EC-8A89-E4FEAD192FB6}.Release|ARM64.Deploy.0 = Release|ARM64
 		{B58A2589-98E3-45E3-A9EA-0217D3BA6001}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{B58A2589-98E3-45E3-A9EA-0217D3BA6001}.Debug|x64.Build.0 = Debug|Any CPU
 		{B58A2589-98E3-45E3-A9EA-0217D3BA6001}.Release|x64.ActiveCfg = Release|Any CPU
+		{B58A2589-98E3-45E3-A9EA-0217D3BA6001}.Release|x64.Build.0 = Release|Any CPU
 		{B58A2589-98E3-45E3-A9EA-0217D3BA6001}.Debug|ARM64.ActiveCfg = Debug|Any CPU
+		{B58A2589-98E3-45E3-A9EA-0217D3BA6001}.Debug|ARM64.Build.0 = Debug|Any CPU
 		{B58A2589-98E3-45E3-A9EA-0217D3BA6001}.Release|ARM64.ActiveCfg = Release|Any CPU
+		{B58A2589-98E3-45E3-A9EA-0217D3BA6001}.Release|ARM64.Build.0 = Release|Any CPU
 		{B8457593-40C0-4200-8E29-C3F9D620102F}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{B8457593-40C0-4200-8E29-C3F9D620102F}.Debug|x64.Build.0 = Debug|Any CPU
 		{B8457593-40C0-4200-8E29-C3F9D620102F}.Release|x64.ActiveCfg = Release|Any CPU
+		{B8457593-40C0-4200-8E29-C3F9D620102F}.Release|x64.Build.0 = Release|Any CPU
 		{B8457593-40C0-4200-8E29-C3F9D620102F}.Debug|ARM64.ActiveCfg = Debug|Any CPU
+		{B8457593-40C0-4200-8E29-C3F9D620102F}.Debug|ARM64.Build.0 = Debug|Any CPU
 		{B8457593-40C0-4200-8E29-C3F9D620102F}.Release|ARM64.ActiveCfg = Release|Any CPU
+		{B8457593-40C0-4200-8E29-C3F9D620102F}.Release|ARM64.Build.0 = Release|Any CPU
+		{525CB837-6129-447D-BC96-75CBC489ACFE}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{525CB837-6129-447D-BC96-75CBC489ACFE}.Debug|x64.Build.0 = Debug|Any CPU
+		{525CB837-6129-447D-BC96-75CBC489ACFE}.Release|x64.ActiveCfg = Release|Any CPU
+		{525CB837-6129-447D-BC96-75CBC489ACFE}.Release|x64.Build.0 = Release|Any CPU
+		{525CB837-6129-447D-BC96-75CBC489ACFE}.Debug|ARM64.ActiveCfg = Debug|Any CPU
+		{525CB837-6129-447D-BC96-75CBC489ACFE}.Debug|ARM64.Build.0 = Debug|Any CPU
+		{525CB837-6129-447D-BC96-75CBC489ACFE}.Release|ARM64.ActiveCfg = Release|Any CPU
+		{525CB837-6129-447D-BC96-75CBC489ACFE}.Release|ARM64.Build.0 = Release|Any CPU
 	EndGlobalSection
 EndGlobal
