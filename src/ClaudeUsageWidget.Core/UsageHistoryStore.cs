@@ -11,6 +11,7 @@ internal sealed class HistoryRecord
 internal sealed class UsageHistoryStore
 {
     public static readonly UsageHistoryStore Instance = new();
+    private readonly object _sync = new();
     private readonly Dictionary<string, List<HistoryRecord>> _cache = new();
     private static readonly JsonSerializerOptions SerializerOptions = new() { WriteIndented = false };
 
@@ -21,29 +22,45 @@ internal sealed class UsageHistoryStore
         if (string.IsNullOrEmpty(accountKey)) return;
         try
         {
-            var records = GetOrLoad(accountKey);
+            var limits = new Dictionary<string, double>();
+            foreach (var l in usage.Limits)
+                limits[l.Label] = l.Utilization;
+
             var ts = DateTimeOffset.UtcNow;
             var bucket = new DateTimeOffset(ts.Year, ts.Month, ts.Day, ts.Hour, ts.Minute / 10 * 10, 0, TimeSpan.Zero)
                 .ToString("yyyy-MM-ddTHH:mm:ssZ");
             var record = new HistoryRecord
             {
                 Timestamp = bucket,
-                Limits = usage.Limits.ToDictionary(l => l.Label, l => l.Utilization)
+                Limits = limits
             };
-            var idx = records.FindIndex(r => r.Timestamp == bucket);
-            if (idx >= 0) records[idx] = record;
-            else records.Add(record);
-            records.RemoveAll(r => DateTimeOffset.TryParse(r.Timestamp, out var rts) &&
-                                   rts < DateTimeOffset.UtcNow.AddDays(-30));
-            AtomicWrite(GetHistoryPath(accountKey), JsonSerializer.Serialize(records, SerializerOptions));
+
+            string json;
+            lock (_sync)
+            {
+                var records = GetOrLoad(accountKey);
+                var idx = records.FindIndex(r => r.Timestamp == bucket);
+                if (idx >= 0) records[idx] = record;
+                else records.Add(record);
+                records.RemoveAll(r => DateTimeOffset.TryParse(r.Timestamp, out var rts) &&
+                                       rts < DateTimeOffset.UtcNow.AddDays(-30));
+                json = JsonSerializer.Serialize(records, SerializerOptions);
+            }
+            AtomicWrite(GetHistoryPath(accountKey), json);
         }
         catch { }
     }
 
-    public IReadOnlyList<HistoryRecord> GetHistory(string accountKey) => GetOrLoad(accountKey).AsReadOnly();
+    public IReadOnlyList<HistoryRecord> GetHistory(string accountKey)
+    {
+        lock (_sync) return GetOrLoad(accountKey).ToList();
+    }
 
-    public IReadOnlyList<double> GetUtilizationHistory(string accountKey, string label) =>
-        GetOrLoad(accountKey).Where(r => r.Limits.ContainsKey(label)).Select(r => r.Limits[label]).ToList();
+    public IReadOnlyList<double> GetUtilizationHistory(string accountKey, string label)
+    {
+        lock (_sync)
+            return GetOrLoad(accountKey).Where(r => r.Limits.ContainsKey(label)).Select(r => r.Limits[label]).ToList();
+    }
 
     public IReadOnlyList<(string Label, string Display)> GetKnownLabels()
     {
@@ -57,7 +74,9 @@ internal sealed class UsageHistoryStore
                     Path.GetFileName(file).StartsWith("jira", StringComparison.OrdinalIgnoreCase))
                     continue;
                 var accountKey = Path.GetFileNameWithoutExtension(file).Replace('_', ':');
-                var prefix = accountKey.StartsWith("codex", StringComparison.OrdinalIgnoreCase) ? "Codex" : "Claude";
+                var prefix = accountKey.StartsWith("antigravity", StringComparison.OrdinalIgnoreCase)
+                    ? "Antigravity"
+                    : accountKey.StartsWith("codex", StringComparison.OrdinalIgnoreCase) ? "Codex" : "Claude";
                 var records = TryReadFromDisk(file);
                 if (records == null || records.Count == 0) continue;
                 foreach (var label in records[^1].Limits.Keys)

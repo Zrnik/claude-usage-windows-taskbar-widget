@@ -19,12 +19,14 @@ internal sealed class SettingsStore
 
     public bool ShowClaude { get; set; } = true;
     public bool ShowCodex { get; set; } = true;
+    public bool ShowAntigravity { get; set; } = true;
     public bool ShowToggl { get; set; } = true;
     public bool ShowJira { get; set; } = true;
 
     public const double DefaultTileWidth = 170;
     public double ClaudeWidth { get; set; } = DefaultTileWidth;
     public double CodexWidth { get; set; } = DefaultTileWidth;
+    public double AntigravityWidth { get; set; } = DefaultTileWidth;
     public double TogglWidth { get; set; } = DefaultTileWidth;
     public double JiraWidth { get; set; } = DefaultTileWidth;
 
@@ -43,6 +45,7 @@ internal sealed class SettingsStore
     public string JiraProjectKey { get; set; } = "";
     public HashSet<string> JiraDeveloperAccountIds { get; private set; } = new();
 
+    private readonly object _sync = new();
     private readonly Dictionary<string, string> _runtimeKnownLabels = new(StringComparer.OrdinalIgnoreCase);
 
     public static event Action? VisibilityChanged;
@@ -56,19 +59,30 @@ internal sealed class SettingsStore
         Load();
     }
 
-    public bool IsLimitHidden(string label) => HiddenLimits.Contains(label);
+    public bool IsLimitHidden(string label)
+    {
+        lock (_sync) return HiddenLimits.Contains(label);
+    }
 
     public void RegisterKnownLabels(ServiceType service, UsageData usage)
     {
-        var prefix = service == ServiceType.Codex ? "Codex" : "Claude";
-        var changed = false;
-        foreach (var limit in usage.Limits)
+        var prefix = service switch
         {
-            var display = $"{prefix} / {limit.Label}";
-            if (_runtimeKnownLabels.TryGetValue(limit.Label, out var current) && current == display)
-                continue;
-            _runtimeKnownLabels[limit.Label] = display;
-            changed = true;
+            ServiceType.Codex => "Codex",
+            ServiceType.Antigravity => "Antigravity",
+            _ => "Claude"
+        };
+        var changed = false;
+        lock (_sync)
+        {
+            foreach (var limit in usage.Limits)
+            {
+                var display = $"{prefix} / {limit.Label}";
+                if (_runtimeKnownLabels.TryGetValue(limit.Label, out var current) && current == display)
+                    continue;
+                _runtimeKnownLabels[limit.Label] = display;
+                changed = true;
+            }
         }
         if (changed) KnownLabelsChanged?.Invoke();
     }
@@ -76,77 +90,96 @@ internal sealed class SettingsStore
     public IReadOnlyList<(string Label, string Display)> GetKnownLabels()
     {
         var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (label, display) in _runtimeKnownLabels)
-            result.TryAdd(label, display);
-        foreach (var label in ChartWindowHours.Keys)
-            result.TryAdd(label, label);
+        List<string> chartWindowKeys;
+        lock (_sync)
+        {
+            foreach (var (label, display) in _runtimeKnownLabels)
+                result.TryAdd(label, display);
+            chartWindowKeys = ChartWindowHours.Keys.ToList();
+        }
         foreach (var (label, display) in UsageHistoryStore.Instance.GetKnownLabels())
             result.TryAdd(label, display);
+        foreach (var label in chartWindowKeys)
+            result.TryAdd(label, label);
         return result.Select(kv => (kv.Key, kv.Value)).OrderBy(x => x.Value).ToList();
     }
 
-    public SettingsSnapshot ToSnapshot(bool includeSecrets = true) => new()
+    public SettingsSnapshot ToSnapshot(bool includeSecrets = true)
     {
-        NotificationsEnabled = NotificationsEnabled,
-        NotifyOnReset = NotifyOnReset,
-        IncognitoMode = IncognitoMode,
-        ShowClaude = ShowClaude,
-        ShowCodex = ShowCodex,
-        ShowToggl = ShowToggl,
-        ShowJira = ShowJira,
-        ClaudeWidth = ClaudeWidth,
-        CodexWidth = CodexWidth,
-        TogglWidth = TogglWidth,
-        JiraWidth = JiraWidth,
-        ChartWindowHours = new(ChartWindowHours),
-        HiddenLimits = HiddenLimits.ToList(),
-        TogglApiKey = includeSecrets ? TogglApiKey : "",
-        TogglApiKeyConfigured = !string.IsNullOrWhiteSpace(TogglApiKey),
-        TogglMonthlyTargetCzk = TogglMonthlyTargetCzk,
-        TogglProjectRates = new(TogglProjectRates),
-        WorkdayStartHour = WorkdayStartHour,
-        WorkdayEndHour = WorkdayEndHour,
-        JiraUrl = JiraUrl,
-        JiraEmail = JiraEmail,
-        JiraApiToken = includeSecrets ? JiraApiToken : "",
-        JiraApiTokenConfigured = !string.IsNullOrWhiteSpace(JiraApiToken),
-        JiraProjectKey = JiraProjectKey,
-        JiraDeveloperAccountIds = JiraDeveloperAccountIds.ToList()
-    };
+        lock (_sync)
+        {
+            return new()
+            {
+                NotificationsEnabled = NotificationsEnabled,
+                NotifyOnReset = NotifyOnReset,
+                IncognitoMode = IncognitoMode,
+                ShowClaude = ShowClaude,
+                ShowCodex = ShowCodex,
+                ShowAntigravity = ShowAntigravity,
+                ShowToggl = ShowToggl,
+                ShowJira = ShowJira,
+                ClaudeWidth = ClaudeWidth,
+                CodexWidth = CodexWidth,
+                AntigravityWidth = AntigravityWidth,
+                TogglWidth = TogglWidth,
+                JiraWidth = JiraWidth,
+                ChartWindowHours = new(ChartWindowHours, StringComparer.OrdinalIgnoreCase),
+                HiddenLimits = HiddenLimits.ToList(),
+                TogglApiKey = includeSecrets ? TogglApiKey : "",
+                TogglApiKeyConfigured = !string.IsNullOrWhiteSpace(TogglApiKey),
+                TogglMonthlyTargetCzk = TogglMonthlyTargetCzk,
+                TogglProjectRates = new(TogglProjectRates),
+                WorkdayStartHour = WorkdayStartHour,
+                WorkdayEndHour = WorkdayEndHour,
+                JiraUrl = JiraUrl,
+                JiraEmail = JiraEmail,
+                JiraApiToken = includeSecrets ? JiraApiToken : "",
+                JiraApiTokenConfigured = !string.IsNullOrWhiteSpace(JiraApiToken),
+                JiraProjectKey = JiraProjectKey,
+                JiraDeveloperAccountIds = JiraDeveloperAccountIds.ToList()
+            };
+        }
+    }
 
     public void Apply(SettingsSnapshot snapshot)
     {
-        var incognitoChanged = IncognitoMode != snapshot.IncognitoMode;
+        bool incognitoChanged;
+        lock (_sync)
+        {
+            incognitoChanged = IncognitoMode != snapshot.IncognitoMode;
 
-        NotificationsEnabled = snapshot.NotificationsEnabled;
-        NotifyOnReset = snapshot.NotifyOnReset;
-        IncognitoMode = snapshot.IncognitoMode;
-        ShowClaude = snapshot.ShowClaude;
-        ShowCodex = snapshot.ShowCodex;
-        ShowToggl = snapshot.ShowToggl;
-        ShowJira = snapshot.ShowJira;
-        ClaudeWidth = ClampWidth(snapshot.ClaudeWidth, ClaudeWidth);
-        CodexWidth = ClampWidth(snapshot.CodexWidth, CodexWidth);
-        TogglWidth = ClampWidth(snapshot.TogglWidth, TogglWidth);
-        JiraWidth = ClampWidth(snapshot.JiraWidth, JiraWidth);
-        ChartWindowHours = snapshot.ChartWindowHours.Where(kv => kv.Value > 0)
-            .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase);
-        HiddenLimits = new HashSet<string>(snapshot.HiddenLimits, StringComparer.OrdinalIgnoreCase);
-        var togglApiKey = snapshot.TogglApiKey.Trim();
-        if (!string.IsNullOrEmpty(togglApiKey))
-            TogglApiKey = togglApiKey;
-        TogglMonthlyTargetCzk = Math.Max(0, snapshot.TogglMonthlyTargetCzk);
-        TogglProjectRates = snapshot.TogglProjectRates.Where(kv => kv.Value > 0)
-            .ToDictionary(kv => kv.Key, kv => kv.Value);
-        WorkdayStartHour = ClampHour(snapshot.WorkdayStartHour, WorkdayStartHour);
-        WorkdayEndHour = ClampHour(snapshot.WorkdayEndHour, WorkdayEndHour);
-        JiraUrl = NormalizeJiraUrl(snapshot.JiraUrl);
-        JiraEmail = snapshot.JiraEmail.Trim();
-        var jiraApiToken = snapshot.JiraApiToken.Trim();
-        if (!string.IsNullOrEmpty(jiraApiToken))
-            JiraApiToken = jiraApiToken;
-        JiraProjectKey = snapshot.JiraProjectKey.Trim();
-        JiraDeveloperAccountIds = new HashSet<string>(snapshot.JiraDeveloperAccountIds);
+            NotificationsEnabled = snapshot.NotificationsEnabled;
+            NotifyOnReset = snapshot.NotifyOnReset;
+            IncognitoMode = snapshot.IncognitoMode;
+            ShowClaude = snapshot.ShowClaude;
+            ShowCodex = snapshot.ShowCodex;
+            ShowAntigravity = snapshot.ShowAntigravity;
+            ShowToggl = snapshot.ShowToggl;
+            ShowJira = snapshot.ShowJira;
+            ClaudeWidth = ClampWidth(snapshot.ClaudeWidth, ClaudeWidth);
+            CodexWidth = ClampWidth(snapshot.CodexWidth, CodexWidth);
+            AntigravityWidth = ClampWidth(snapshot.AntigravityWidth, AntigravityWidth);
+            TogglWidth = ClampWidth(snapshot.TogglWidth, TogglWidth);
+            JiraWidth = ClampWidth(snapshot.JiraWidth, JiraWidth);
+            ChartWindowHours = (snapshot.ChartWindowHours ?? new()).Where(kv => kv.Value > 0)
+                .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase);
+            HiddenLimits = new HashSet<string>(snapshot.HiddenLimits ?? [], StringComparer.OrdinalIgnoreCase);
+            var togglApiKey = (snapshot.TogglApiKey ?? "").Trim();
+            if (!string.IsNullOrEmpty(togglApiKey))
+                TogglApiKey = togglApiKey;
+            TogglMonthlyTargetCzk = Math.Max(0, snapshot.TogglMonthlyTargetCzk);
+            TogglProjectRates = (snapshot.TogglProjectRates ?? new()).Where(kv => kv.Value > 0)
+                .ToDictionary(kv => kv.Key, kv => kv.Value);
+            WorkdayStartHour = ClampHour(snapshot.WorkdayStartHour, WorkdayStartHour);
+            WorkdayEndHour = ClampHour(snapshot.WorkdayEndHour, WorkdayEndHour);
+            JiraUrl = NormalizeJiraUrl(snapshot.JiraUrl ?? "");
+            JiraEmail = (snapshot.JiraEmail ?? "").Trim();
+            var jiraApiToken = (snapshot.JiraApiToken ?? "").Trim();
+            if (!string.IsNullOrEmpty(jiraApiToken))
+                JiraApiToken = jiraApiToken;
+            JiraProjectKey = (snapshot.JiraProjectKey ?? "").Trim();
+            JiraDeveloperAccountIds = new HashSet<string>(snapshot.JiraDeveloperAccountIds ?? []);
+        }
 
         Save();
         VisibilityChanged?.Invoke();
@@ -192,29 +225,35 @@ internal sealed class SettingsStore
 
     private void ApplyLoaded(SettingsSnapshot snapshot)
     {
-        NotificationsEnabled = snapshot.NotificationsEnabled;
-        NotifyOnReset = snapshot.NotifyOnReset;
-        IncognitoMode = snapshot.IncognitoMode;
-        ShowClaude = snapshot.ShowClaude;
-        ShowCodex = snapshot.ShowCodex;
-        ShowToggl = snapshot.ShowToggl;
-        ShowJira = snapshot.ShowJira;
-        ClaudeWidth = ClampWidth(snapshot.ClaudeWidth, DefaultTileWidth);
-        CodexWidth = ClampWidth(snapshot.CodexWidth, DefaultTileWidth);
-        TogglWidth = ClampWidth(snapshot.TogglWidth, DefaultTileWidth);
-        JiraWidth = ClampWidth(snapshot.JiraWidth, DefaultTileWidth);
-        ChartWindowHours = snapshot.ChartWindowHours ?? new();
-        HiddenLimits = new HashSet<string>(snapshot.HiddenLimits ?? [], StringComparer.OrdinalIgnoreCase);
-        TogglApiKey = snapshot.TogglApiKey ?? "";
-        TogglMonthlyTargetCzk = Math.Max(0, snapshot.TogglMonthlyTargetCzk);
-        TogglProjectRates = snapshot.TogglProjectRates ?? new();
-        WorkdayStartHour = ClampHour(snapshot.WorkdayStartHour, 9.0);
-        WorkdayEndHour = ClampHour(snapshot.WorkdayEndHour, 17.0);
-        JiraUrl = NormalizeJiraUrl(snapshot.JiraUrl ?? "");
-        JiraEmail = snapshot.JiraEmail ?? "";
-        JiraApiToken = snapshot.JiraApiToken ?? "";
-        JiraProjectKey = snapshot.JiraProjectKey ?? "";
-        JiraDeveloperAccountIds = new HashSet<string>(snapshot.JiraDeveloperAccountIds ?? []);
+        lock (_sync)
+        {
+            NotificationsEnabled = snapshot.NotificationsEnabled;
+            NotifyOnReset = snapshot.NotifyOnReset;
+            IncognitoMode = snapshot.IncognitoMode;
+            ShowClaude = snapshot.ShowClaude;
+            ShowCodex = snapshot.ShowCodex;
+            ShowAntigravity = snapshot.ShowAntigravity;
+            ShowToggl = snapshot.ShowToggl;
+            ShowJira = snapshot.ShowJira;
+            ClaudeWidth = ClampWidth(snapshot.ClaudeWidth, DefaultTileWidth);
+            CodexWidth = ClampWidth(snapshot.CodexWidth, DefaultTileWidth);
+            AntigravityWidth = ClampWidth(snapshot.AntigravityWidth, DefaultTileWidth);
+            TogglWidth = ClampWidth(snapshot.TogglWidth, DefaultTileWidth);
+            JiraWidth = ClampWidth(snapshot.JiraWidth, DefaultTileWidth);
+            ChartWindowHours = new Dictionary<string, double>(
+                snapshot.ChartWindowHours ?? new(), StringComparer.OrdinalIgnoreCase);
+            HiddenLimits = new HashSet<string>(snapshot.HiddenLimits ?? [], StringComparer.OrdinalIgnoreCase);
+            TogglApiKey = snapshot.TogglApiKey ?? "";
+            TogglMonthlyTargetCzk = Math.Max(0, snapshot.TogglMonthlyTargetCzk);
+            TogglProjectRates = snapshot.TogglProjectRates ?? new();
+            WorkdayStartHour = ClampHour(snapshot.WorkdayStartHour, 9.0);
+            WorkdayEndHour = ClampHour(snapshot.WorkdayEndHour, 17.0);
+            JiraUrl = NormalizeJiraUrl(snapshot.JiraUrl ?? "");
+            JiraEmail = snapshot.JiraEmail ?? "";
+            JiraApiToken = snapshot.JiraApiToken ?? "";
+            JiraProjectKey = snapshot.JiraProjectKey ?? "";
+            JiraDeveloperAccountIds = new HashSet<string>(snapshot.JiraDeveloperAccountIds ?? []);
+        }
     }
 
     private static double ClampWidth(double width, double fallback) => width is >= 50 and <= 600 ? width : fallback;
@@ -261,10 +300,12 @@ internal sealed class SettingsSnapshot
     public bool IncognitoMode { get; set; }
     public bool ShowClaude { get; set; } = true;
     public bool ShowCodex { get; set; } = true;
+    public bool ShowAntigravity { get; set; } = true;
     public bool ShowToggl { get; set; } = true;
     public bool ShowJira { get; set; } = true;
     public double ClaudeWidth { get; set; } = SettingsStore.DefaultTileWidth;
     public double CodexWidth { get; set; } = SettingsStore.DefaultTileWidth;
+    public double AntigravityWidth { get; set; } = SettingsStore.DefaultTileWidth;
     public double TogglWidth { get; set; } = SettingsStore.DefaultTileWidth;
     public double JiraWidth { get; set; } = SettingsStore.DefaultTileWidth;
     public Dictionary<string, double> ChartWindowHours { get; set; } = new();

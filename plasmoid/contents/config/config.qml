@@ -8,7 +8,7 @@ ConfigModel {
         source: "../ui/ConfigGeneral.qml"
     }
     ConfigCategory {
-        name: i18n("Claude / Codex")
+        name: i18n("AI Services")
         icon: "applications-development"
         source: "../ui/ConfigClaudeCodex.qml"
     }

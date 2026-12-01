@@ -30,10 +30,14 @@ internal sealed class UsageHistoryStore
             var bucket = new DateTimeOffset(ts.Year, ts.Month, ts.Day, ts.Hour, ts.Minute / 10 * 10, 0, TimeSpan.Zero)
                 .ToString("yyyy-MM-ddTHH:mm:ssZ");
 
+            var limits = new Dictionary<string, double>();
+            foreach (var l in usage.Limits)
+                limits[l.Label] = l.Utilization;
+
             var record = new HistoryRecord
             {
                 Timestamp = bucket,
-                Limits = usage.Limits.ToDictionary(l => l.Label, l => l.Utilization)
+                Limits = limits
             };
 
             var idx = records.FindIndex(r => r.Timestamp == bucket);
@@ -63,6 +67,33 @@ internal sealed class UsageHistoryStore
             .Select(r => r.Limits[label])
             .ToList()
             .AsReadOnly();
+    }
+
+    public IReadOnlyList<(string Label, string Display)> GetKnownLabelsFromDisk()
+    {
+        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            var historyDir = GetHistoryDir();
+            if (!Directory.Exists(historyDir)) return [];
+            foreach (var file in Directory.GetFiles(historyDir, "*.json"))
+            {
+                var fileName = Path.GetFileNameWithoutExtension(file);
+                if (fileName.StartsWith("toggl", StringComparison.OrdinalIgnoreCase) ||
+                    fileName.StartsWith("jira", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                var prefix = fileName.StartsWith("antigravity", StringComparison.OrdinalIgnoreCase)
+                    ? "Antigravity"
+                    : fileName.StartsWith("codex", StringComparison.OrdinalIgnoreCase)
+                        ? "Codex" : "Claude";
+                var records = TryReadFromDisk(file);
+                if (records == null || records.Count == 0) continue;
+                foreach (var label in records[^1].Limits.Keys)
+                    result.TryAdd(label, $"{prefix} / {label}");
+            }
+        }
+        catch { }
+        return result.Select(kv => (kv.Key, kv.Value)).OrderBy(x => x.Value).ToList();
     }
 
     private List<HistoryRecord> GetOrLoad(string accountKey)
@@ -175,8 +206,10 @@ internal sealed class UsageHistoryStore
                 .Select(k => Path.GetFullPath(GetHistoryPath(k)))
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
+            var prefix = targetKey.Split(':')[0] + "_";
             var orphans = Directory.GetFiles(dir, "*.json")
                 .Where(f => !f.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase))
+                .Where(f => Path.GetFileName(f).StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
                 .Where(f => !activeFiles.Contains(Path.GetFullPath(f)))
                 .ToList();
 

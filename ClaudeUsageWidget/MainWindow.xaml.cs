@@ -482,6 +482,7 @@ public partial class MainWindow : Window
             for (int i = 0; i < _accounts.Count; i++)
             {
                 var (client, panel, _) = _accounts[i];
+                if (panel.Visibility != Visibility.Visible) continue;
                 var usage = await client.GetUsageAsync();
                 if (usage != null)
                 {
@@ -551,6 +552,7 @@ public partial class MainWindow : Window
             {
                 ServiceType.Claude => settings.ShowClaude,
                 ServiceType.Codex => settings.ShowCodex,
+                ServiceType.Antigravity => settings.ShowAntigravity,
                 _ => true
             };
             panel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
@@ -558,6 +560,7 @@ public partial class MainWindow : Window
             {
                 ServiceType.Claude => settings.ClaudeWidth,
                 ServiceType.Codex => settings.CodexWidth,
+                ServiceType.Antigravity => settings.AntigravityWidth,
                 _ => DefaultColWidth
             };
             panel.SetTileWidth(w);
@@ -593,11 +596,24 @@ public partial class MainWindow : Window
     {
         Dispatcher.Invoke(() =>
         {
+            var wasVisible = _accounts.Select(a => a.Panel.Visibility == Visibility.Visible).ToArray();
             bool togglWasVisible = _togglAccount?.Panel.Visibility == Visibility.Visible;
             bool jiraWasVisible = _jiraAccount?.Panel.Visibility == Visibility.Visible;
             ApplyTileVisibility();
             bool togglNowVisible = _togglAccount?.Panel.Visibility == Visibility.Visible;
             bool jiraNowVisible = _jiraAccount?.Panel.Visibility == Visibility.Visible;
+
+            if (_isPrimary)
+            {
+                for (int i = 0; i < _accounts.Count; i++)
+                {
+                    if (_accounts[i].Panel.Visibility == Visibility.Visible &&
+                        (!wasVisible[i] || _accounts[i].LastUsage == null))
+                    {
+                        _ = ForceRefreshAccount(i);
+                    }
+                }
+            }
 
             if (_isPrimary && !togglWasVisible && togglNowVisible && _togglAccount is { } toggl)
             {
@@ -641,6 +657,10 @@ public partial class MainWindow : Window
                     _accounts[i] = (client, panel, usage);
                     SettingsStore.Instance.RegisterKnownLabels(client.AccountService, usage);
                     panel.UpdateBars(usage);
+                }
+                else if (client.LastError != null)
+                {
+                    panel.ShowErrorState(client.LastError);
                 }
             }
 

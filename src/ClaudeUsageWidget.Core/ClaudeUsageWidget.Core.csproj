@@ -7,6 +7,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="..\..\ClaudeUsageWidget\AntigravityCliRunner.cs" Link="Api\AntigravityCliRunner.cs" />
     <Compile Include="..\..\ClaudeUsageWidget\ClaudeApiClient.cs" Link="Api\ClaudeApiClient.cs" />
     <Compile Include="..\..\ClaudeUsageWidget\CredentialStore.cs" Link="Api\CredentialStore.cs" />
     <Compile Include="..\..\ClaudeUsageWidget\JiraApiClient.cs" Link="Api\JiraApiClient.cs" />

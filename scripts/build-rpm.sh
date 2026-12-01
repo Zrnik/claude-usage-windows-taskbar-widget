@@ -42,7 +42,7 @@ cat > "$SPEC" <<'SPEC'
 Name: claude-usage-widget
 Version: %{version}
 Release: %{release}%{?dist}
-Summary: Claude, Codex, Toggl and JIRA usage widget for KDE Plasma
+Summary: Claude, Codex, Antigravity, Toggl and JIRA usage widget for KDE Plasma
 License: MIT
 URL: https://github.com/zrnik/claude-usage-windows-taskbar-widget
 BuildArch: %{pkg_arch}
@@ -51,8 +51,8 @@ Requires: systemd
 Requires: plasma-workspace
 
 %description
-A native KDE Plasma widget backed by a local daemon. It shows Claude and
-Codex usage plus optional Toggl Track and JIRA metrics.
+A native KDE Plasma widget backed by a local daemon. It shows Claude,
+Codex, and Antigravity usage plus optional Toggl Track and JIRA metrics.
 
 %prep
 

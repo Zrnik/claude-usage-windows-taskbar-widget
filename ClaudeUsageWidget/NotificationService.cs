@@ -27,17 +27,23 @@ internal sealed class NotificationService
 
         foreach (var limit in usage.Limits)
         {
+            bool isHidden = settings.IsLimitHidden(limit.Label);
             var key = $"{accountKey}:{limit.Label}";
             _notified.TryGetValue(key, out var notifiedSet);
             notifiedSet ??= new HashSet<double>();
             _notified[key] = notifiedSet;
 
-            // Detect reset: ResetsAt changed → clear notified + optionally toast
+            // Detect reset: ResetsAt jumped forward or cleared after a valid active window → clear notified + optionally toast
             _lastUtilization.TryGetValue(key, out var prevUtil);
-            if (_lastResetAt.TryGetValue(key, out var prevReset) && limit.ResetsAt != prevReset)
+            bool resetDetected = _lastResetAt.TryGetValue(key, out var prevReset) &&
+                                 RateLimitEntry.HasValidReset(prevReset) &&
+                                 (!RateLimitEntry.HasValidReset(limit.ResetsAt) ||
+                                  limit.ResetsAt - prevReset > TimeSpan.FromMinutes(1));
+            if (resetDetected)
             {
                 notifiedSet.Clear();
-                if (settings.NotificationsEnabled && settings.NotifyOnReset && limit.Utilization < 10 && prevUtil > 0)
+                if (!isHidden && settings.NotificationsEnabled && settings.NotifyOnReset &&
+                    limit.Utilization < prevUtil && limit.Utilization < 10 && prevUtil > 0)
                     ShowToast($"Limit reset: {FormatLabel(limit.Label)}", "Usage has been reset.");
             }
             _lastResetAt[key] = limit.ResetsAt;
@@ -51,7 +57,7 @@ internal sealed class NotificationService
             }
 
             // Notify if utilization crossed a threshold
-            if (!settings.NotificationsEnabled) continue;
+            if (!settings.NotificationsEnabled || isHidden) continue;
             foreach (var threshold in Thresholds)
             {
                 if (limit.Utilization >= threshold && notifiedSet.Add(threshold))
@@ -59,7 +65,9 @@ internal sealed class NotificationService
                     var severity = threshold >= 90 ? "Critical" : "Warning";
                     ShowToast(
                         $"{severity}: {FormatLabel(limit.Label)} at {limit.Utilization:0}%",
-                        $"Reset {TimeFormatter.FormatResetTime(limit.ResetsAt)}");
+                        RateLimitEntry.HasValidReset(limit.ResetsAt)
+                            ? $"Reset {TimeFormatter.FormatResetTime(limit.ResetsAt)}"
+                            : "Rate limit warning");
                 }
             }
         }
@@ -90,9 +98,6 @@ internal sealed class NotificationService
     private static string EscapeXml(string s) =>
         s.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");
 
-    private static string FormatLabel(string apiLabel)
-    {
-        var parts = apiLabel.Split('-');
-        return parts.Length >= 2 ? parts[^1].ToUpperInvariant() : apiLabel.ToUpperInvariant();
-    }
+    private static string FormatLabel(string apiLabel) =>
+        RateLimitEntry.FormatDisplayLabel(apiLabel);
 }

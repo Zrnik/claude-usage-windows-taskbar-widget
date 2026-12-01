@@ -5,6 +5,9 @@ Column {
     id: root
     property var account: null
     property var daemonState: null
+    readonly property bool incognito: !!(root.daemonState && root.daemonState.settings && root.daemonState.settings.incognitoMode === true)
+    readonly property real remainingCreditsValue: root.account && root.account.usage && root.account.usage.remainingCredits !== null && root.account.usage.remainingCredits !== undefined ? Number(root.account.usage.remainingCredits) : 0
+    readonly property bool hasCredits: isFinite(remainingCreditsValue) && remainingCreditsValue > 0
     width: 260
     spacing: 0
 
@@ -37,14 +40,14 @@ Column {
                 height: 14
                 Text {
                     width: parent.width * 0.55
-                    text: "Reset: " + Format.resetTime(modelData.resetsAt)
+                    text: "Reset: " + (Format.hasValidReset(modelData.resetsAt) ? Format.resetTime(modelData.resetsAt) : "—")
                     color: "#D3D3D3"
                     font.pixelSize: 9
                     elide: Text.ElideRight
                 }
                 Text {
                     width: parent.width * 0.45
-                    text: Format.localDateTime(modelData.resetsAt)
+                    text: Format.hasValidReset(modelData.resetsAt) ? Format.localDateTime(modelData.resetsAt) : ""
                     color: Style.muted
                     font.pixelSize: 9
                     horizontalAlignment: Text.AlignRight
@@ -62,7 +65,7 @@ Column {
 
             HistoryChart {
                 width: parent.width
-                records: modelData.history || []
+                records: root.account && root.account.history ? root.account.history : []
                 label: modelData.label
                 overrides: root.daemonState && root.daemonState.settings ? root.daemonState.settings.chartWindowHours : {}
             }
@@ -88,6 +91,16 @@ Column {
         }
     }
 
+    Text {
+        width: parent.width
+        visible: root.hasCredits
+        text: "AI Credits: " + (root.incognito ? "•••" : (Math.round(root.remainingCreditsValue * 100) / 100))
+        color: Style.subtext
+        font.pixelSize: 9
+        height: visible ? 16 : 0
+        elide: Text.ElideRight
+    }
+
     Rectangle { width: parent.width; height: 1; color: Style.separator; visible: root.account && root.account.lastError; }
     Item { width: 1; height: 4; visible: root.account && root.account.lastError }
     Text {
@@ -99,7 +112,12 @@ Column {
         visible: text.length > 0
     }
 
-    Rectangle { width: parent.width; height: 1; color: Style.separator; }
+    Rectangle {
+        width: parent.width
+        height: 1
+        color: Style.separator
+        visible: visibleLimits().length > 0 || root.hasCredits || !!(root.account && root.account.lastError)
+    }
     Item { width: 1; height: 4 }
 
     Row {
@@ -129,9 +147,7 @@ Column {
         for (var i = 0; i < account.usage.limits.length; i++) {
             if (hidden.indexOf(account.usage.limits[i].label) >= 0)
                 continue
-            var item = account.usage.limits[i]
-            item.history = account.history || []
-            out.push(item)
+            out.push(account.usage.limits[i])
         }
         return out
     }

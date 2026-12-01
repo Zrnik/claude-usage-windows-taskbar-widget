@@ -21,6 +21,7 @@ public partial class AccountPanel : UserControl
         {
             ServiceType.Claude => "pack://application:,,,/Assets/claude-logo.png",
             ServiceType.Codex => "pack://application:,,,/Assets/codex-logo.png",
+            ServiceType.Antigravity => "pack://application:,,,/Assets/antigravity-logo.png",
             ServiceType.Toggl => "pack://application:,,,/Assets/toggl-logo.png",
             ServiceType.Jira => "pack://application:,,,/Assets/jira-logo.png",
             _ => "pack://application:,,,/Assets/claude-logo.png"
@@ -59,6 +60,20 @@ public partial class AccountPanel : UserControl
         var visible = data.Limits
             .Where(l => !SettingsStore.Instance.IsLimitHidden(l.Label))
             .ToList();
+        if (visible.Count == 0)
+        {
+            EnsureBarCount(1);
+            var (bar, pctText, timeText, container) = _bars[0];
+            bar.Value = 0;
+            SetBarColor(GetBarIndicator(bar), 0);
+            pctText.Text = "—";
+            timeText.Text = "";
+            container.ToolTip = null;
+            container.Tag = null;
+            container.ContextMenu = null;
+            return;
+        }
+
         EnsureBarCount(visible.Count);
 
         for (int i = 0; i < visible.Count; i++)
@@ -71,7 +86,9 @@ public partial class AccountPanel : UserControl
 
             bool showText = visible.Count <= 4;
             pctText.Text = showText ? $"{limit.Utilization:0}%" : "";
-            timeText.Text = showText ? TimeFormatter.FormatResetTime(limit.ResetsAt) : "";
+            timeText.Text = showText && RateLimitEntry.HasValidReset(limit.ResetsAt)
+                ? TimeFormatter.FormatResetTime(limit.ResetsAt)
+                : "";
 
             container.ToolTip = null;
             container.Tag = null;
@@ -395,13 +412,19 @@ public partial class AccountPanel : UserControl
 
     public void RefreshText(UsageData? lastUsage)
     {
-        if (lastUsage == null) return;
-        for (int i = 0; i < lastUsage.Limits.Count && i < _bars.Count; i++)
+        if (_isLoading || lastUsage == null) return;
+        var visible = lastUsage.Limits
+            .Where(l => !SettingsStore.Instance.IsLimitHidden(l.Label))
+            .ToList();
+        if (visible.Count == 0) return;
+        bool showText = visible.Count <= 4;
+        for (int i = 0; i < visible.Count && i < _bars.Count; i++)
         {
-            var limit = lastUsage.Limits[i];
-            bool showText = lastUsage.Limits.Count <= 4;
+            var limit = visible[i];
             _bars[i].PctText.Text = showText ? $"{limit.Utilization:0}%" : "";
-            _bars[i].TimeText.Text = showText ? TimeFormatter.FormatResetTime(limit.ResetsAt) : "";
+            _bars[i].TimeText.Text = showText && RateLimitEntry.HasValidReset(limit.ResetsAt)
+                ? TimeFormatter.FormatResetTime(limit.ResetsAt)
+                : "";
             _bars[i].Container.ToolTip = null;
         }
     }
@@ -515,11 +538,5 @@ public partial class AccountPanel : UserControl
     {
         bar.ApplyTemplate();
         return bar.Template.FindName("PART_Indicator", bar) as Border;
-    }
-
-    private static string FormatLabel(string apiLabel)
-    {
-        var parts = apiLabel.Split('-');
-        return parts.Length >= 2 ? parts[^1].ToUpperInvariant() : apiLabel.ToUpperInvariant();
     }
 }

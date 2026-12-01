@@ -72,7 +72,11 @@ PlasmoidItem {
                 model: accountTiles()
                 delegate: ServiceTile {
                     tileWidth: modelData.width
-                    iconSource: modelData.service === "codex" ? "../images/codex-logo.png" : "../images/claude-logo.png"
+                    iconSource: modelData.service === "codex"
+                        ? "../images/codex-logo.png"
+                        : modelData.service === "antigravity"
+                            ? "../images/antigravity-logo.png"
+                            : "../images/claude-logo.png"
                     bars: modelData.bars
                     errorText: modelData.errorText
                     onHovered: function(tile) {
@@ -150,7 +154,9 @@ PlasmoidItem {
     Component {
         id: accountPopupComponent
         ClaudeCodexPopup {
-            account: root.daemonState && root.activeIndex >= 0 ? root.daemonState.accounts[root.activeIndex] : null
+            account: root.daemonState && root.daemonState.accounts && root.activeIndex >= 0 && root.activeIndex < root.daemonState.accounts.length
+                ? root.daemonState.accounts[root.activeIndex]
+                : null
             daemonState: root.daemonState
         }
     }
@@ -220,6 +226,8 @@ PlasmoidItem {
                 continue
             if (account.service === "codex" && !root.daemonState.settings.showCodex)
                 continue
+            if (account.service === "antigravity" && root.daemonState.settings.showAntigravity === false)
+                continue
             var hidden = root.daemonState.settings.hiddenLimits || []
             var visibleLimits = account.usage && account.usage.limits ? account.usage.limits.filter(function(l) {
                 return hidden.indexOf(l.label) < 0
@@ -227,21 +235,29 @@ PlasmoidItem {
             var bars = []
             var showText = visibleLimits.length <= 4
             if (visibleLimits.length === 0) {
-                bars = [{ value: account.lastError ? 100 : 0, color: account.lastError ? Style.maroon : Style.green, centerText: account.lastError ? "Error" : "|" }]
+                bars = [{
+                    value: account.lastError ? 100 : 0,
+                    color: account.lastError ? Style.maroon : Style.green,
+                    centerText: account.lastError ? "Error" : (!account.usage ? "|" : "—")
+                }]
             } else {
                 for (var j = 0; j < visibleLimits.length; j++) {
                     bars.push({
                         value: visibleLimits[j].utilization,
                         color: Format.barColor(visibleLimits[j].utilization),
                         leftText: showText ? Math.round(visibleLimits[j].utilization) + "%" : "",
-                        rightText: showText ? Format.resetTime(visibleLimits[j].resetsAt) : ""
+                        rightText: showText && Format.hasValidReset(visibleLimits[j].resetsAt) ? Format.resetTime(visibleLimits[j].resetsAt) : ""
                     })
                 }
             }
             out.push({
                 index: i,
                 service: account.service,
-                width: account.service === "codex" ? root.daemonState.settings.codexWidth : root.daemonState.settings.claudeWidth,
+                width: account.service === "codex"
+                    ? root.daemonState.settings.codexWidth
+                    : account.service === "antigravity"
+                        ? (root.daemonState.settings.antigravityWidth || 170)
+                        : root.daemonState.settings.claudeWidth,
                 bars: bars,
                 errorText: account.lastError || ""
             })

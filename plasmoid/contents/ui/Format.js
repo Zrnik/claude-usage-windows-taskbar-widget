@@ -4,6 +4,13 @@ function pad2(n) {
     return n < 10 ? "0" + n : "" + n
 }
 
+function hasValidReset(iso) {
+    if (!iso)
+        return false
+    var t = new Date(iso).getTime()
+    return isFinite(t) && t > 86400000
+}
+
 function resetTime(iso) {
     if (!iso)
         return ""
@@ -34,7 +41,18 @@ function localDateTime(iso) {
 function labelSuffix(label) {
     if (!label)
         return ""
+    var lower = label.toLowerCase()
+    if (lower === "gemini-5h")
+        return "GEMINI 5H"
+    if (lower === "gemini-weekly" || lower === "gemini-7d")
+        return "GEMINI 7D"
+    if (lower === "3p-5h")
+        return "CLAUDE/GPT 5H"
+    if (lower === "3p-weekly" || lower === "3p-7d")
+        return "CLAUDE/GPT 7D"
     var parts = label.split("-")
+    if (parts.length >= 2 && parts[parts.length - 1].toLowerCase() === "weekly")
+        return parts.slice(0, parts.length - 1).join(" ").toUpperCase() + " 7D"
     return parts.length >= 2 ? parts[parts.length - 1].toUpperCase() : label.toUpperCase()
 }
 
