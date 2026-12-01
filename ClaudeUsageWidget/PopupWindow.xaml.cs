@@ -47,7 +47,7 @@ public partial class PopupWindow : Window
 
         if (data != null)
         {
-            foreach (var limit in data.Limits)
+            foreach (var limit in data.Limits.Where(l => !SettingsStore.Instance.IsLimitHidden(l.Label)))
             {
                 var labelText = FormatLabel(limit.Label);
                 if (limit.Label == "spend" && data.SpendUsed.HasValue && data.SpendLimit.HasValue)
@@ -91,9 +91,10 @@ public partial class PopupWindow : Window
                 resetGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 resetGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
+                var hasValidReset = RateLimitEntry.HasValidReset(limit.ResetsAt);
                 var countdown = new TextBlock
                 {
-                    Text = $"Reset: {TimeFormatter.FormatResetTime(limit.ResetsAt)}",
+                    Text = hasValidReset ? $"Reset: {TimeFormatter.FormatResetTime(limit.ResetsAt)}" : "Reset: —",
                     Foreground = Brushes.LightGray,
                     FontSize = 9
                 };
@@ -101,7 +102,7 @@ public partial class PopupWindow : Window
 
                 var resetDate = new TextBlock
                 {
-                    Text = limit.ResetsAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm"),
+                    Text = hasValidReset ? limit.ResetsAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm") : "",
                     Foreground = Brushes.Gray,
                     FontSize = 9
                 };
@@ -154,6 +155,23 @@ public partial class PopupWindow : Window
                     chart.Margin = new Thickness(0, 2, 0, 6);
                 }
             }
+
+            if (data.RemainingCredits is > 0)
+            {
+                var creditsText = SettingsStore.Instance.IncognitoMode
+                    ? "AI Credits: •••"
+                    : $"AI Credits: {data.RemainingCredits.Value:0.##}";
+                LimitsPanel.Children.Add(new TextBlock
+                {
+                    Text = creditsText,
+                    Foreground = new SolidColorBrush(Color.FromRgb(0xCC, 0xCC, 0xCC)),
+                    FontSize = 9,
+                    Margin = new Thickness(0, 0, 0, 4)
+                });
+            }
+
+            if (LimitsPanel.Children.Count > 0 && LimitsPanel.Children[^1] is FrameworkElement lastData)
+                lastData.Margin = new Thickness(lastData.Margin.Left, lastData.Margin.Top, lastData.Margin.Right, 0);
         }
 
         if (errorMessage != null)
@@ -171,7 +189,8 @@ public partial class PopupWindow : Window
         }
 
         {
-            AddSeparator();
+            if (LimitsPanel.Children.Count > 0)
+                AddSeparator();
             var footerGrid = new Grid();
             footerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             footerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -203,10 +222,6 @@ public partial class PopupWindow : Window
 
             LimitsPanel.Children.Add(footerGrid);
         }
-
-        // Remove trailing margin from last data item
-        if (data != null && LimitsPanel.Children.Count > 0 && LimitsPanel.Children[^1] is FrameworkElement last)
-            last.Margin = new Thickness(0);
 
         UpdateLayout();
 
@@ -1098,11 +1113,8 @@ public partial class PopupWindow : Window
             Margin = new Thickness(0, 4, 0, 4)
         });
 
-    private static string FormatLabel(string apiLabel)
-    {
-        var parts = apiLabel.Split('-');
-        return parts.Length >= 2 ? parts[^1].ToUpperInvariant() : apiLabel.ToUpperInvariant();
-    }
+    private static string FormatLabel(string apiLabel) =>
+        RateLimitEntry.FormatDisplayLabel(apiLabel);
 
     private static SolidColorBrush GetBarBrush(double utilization) =>
         new(utilization >= 100 ? Color.FromRgb(0xF4, 0x43, 0x36)

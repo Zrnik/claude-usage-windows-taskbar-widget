@@ -14,6 +14,7 @@ Item {
 
     width: tileWidth
     height: parent ? parent.height : 48
+    clip: true
 
     Row {
         anchors.fill: parent
@@ -38,7 +39,7 @@ Item {
             id: barColumn
             readonly property int barCount: Math.max(1, root.bars.length)
             readonly property int gap: root.bars.length <= 2 ? 3 : root.bars.length <= 4 ? 2 : 1
-            readonly property int barHeight: Math.max(7, Math.floor((Math.max(8, root.height - 8) - Math.max(0, barCount - 1) * gap) / barCount))
+            readonly property int barHeight: Math.max(barCount > 2 ? 4 : 7, Math.floor((Math.max(8, root.height - 8) - Math.max(0, barCount - 1) * gap) / barCount))
             width: Math.max(0, root.width - 28)
             height: barCount * barHeight + Math.max(0, barCount - 1) * gap
             anchors.verticalCenter: parent.verticalCenter

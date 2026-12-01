@@ -129,6 +129,9 @@ internal sealed class DaemonRuntime
     };
 
     private readonly object _lock = new();
+    private readonly SemaphoreSlim _accountsGate = new(1, 1);
+    private readonly SemaphoreSlim _togglGate = new(1, 1);
+    private readonly SemaphoreSlim _jiraGate = new(1, 1);
     private readonly List<(ClaudeApiClient Client, UsageData? Usage)> _accounts = new();
     private readonly TogglApiClient _toggl = new();
     private readonly JiraApiClient _jira = new();
@@ -183,7 +186,7 @@ internal sealed class DaemonRuntime
     {
         Directory.CreateDirectory(XdgPaths.RuntimeDir);
         File.WriteAllText(Path.Combine(XdgPaths.RuntimeDir, "port"), port.ToString());
-        LoadAccounts();
+        ReconcileAccounts();
         await RefreshClaudeCodexAsync(force: true);
         await RefreshTogglAsync(force: true);
         await RefreshJiraAsync(force: true);
@@ -220,9 +223,16 @@ internal sealed class DaemonRuntime
         switch (service.ToLowerInvariant())
         {
             case "claude":
+                await RefreshClaudeCodexAsync(force, ServiceType.Claude);
+                return true;
             case "codex":
+                await RefreshClaudeCodexAsync(force, ServiceType.Codex);
+                return true;
+            case "antigravity":
+                await RefreshClaudeCodexAsync(force, ServiceType.Antigravity);
+                return true;
             case "accounts":
-                await RefreshClaudeCodexAsync(force);
+                await RefreshClaudeCodexAsync(force, null);
                 return true;
             case "toggl":
                 await RefreshTogglAsync(force);
@@ -231,7 +241,7 @@ internal sealed class DaemonRuntime
                 await RefreshJiraAsync(force);
                 return true;
             case "all":
-                await RefreshClaudeCodexAsync(force);
+                await RefreshClaudeCodexAsync(force, null);
                 await RefreshTogglAsync(force);
                 await RefreshJiraAsync(force);
                 return true;
@@ -249,6 +259,15 @@ internal sealed class DaemonRuntime
     {
         var current = SettingsStore.Instance.ToSnapshot();
 
+        if (!previous.ShowClaude && current.ShowClaude)
+            _ = SafeRefresh(() => RefreshClaudeCodexAsync(force: true, ServiceType.Claude));
+
+        if (!previous.ShowCodex && current.ShowCodex)
+            _ = SafeRefresh(() => RefreshClaudeCodexAsync(force: true, ServiceType.Codex));
+
+        if (!previous.ShowAntigravity && current.ShowAntigravity)
+            _ = SafeRefresh(() => RefreshClaudeCodexAsync(force: true, ServiceType.Antigravity));
+
         if (TogglSettingsChanged(previous, current) && current.ShowToggl)
             _ = SafeRefresh(() => RefreshTogglAsync(force: true));
 
@@ -256,76 +275,156 @@ internal sealed class DaemonRuntime
             _ = SafeRefresh(() => RefreshJiraAsync(force: true));
     }
 
-    private void LoadAccounts()
+    private void ReconcileAccounts()
     {
-        var accounts = CredentialStore.LoadAllAccounts()
-            .Where(a => a.Service is ServiceType.Claude or ServiceType.Codex)
-            .Select(a => (new ClaudeApiClient(a), (UsageData?)null))
+        var discovered = CredentialStore.LoadAllAccounts()
+            .Where(a => a.Service is ServiceType.Claude or ServiceType.Codex or ServiceType.Antigravity)
             .ToList();
+
         lock (_lock)
         {
-            _accounts.Clear();
-            _accounts.AddRange(accounts);
-            _stateVersion++;
+            var remainingExisting = _accounts.ToList();
+            var reconciled = new List<(ClaudeApiClient Client, UsageData? Usage)>(discovered.Count);
+            var changed = false;
+
+            foreach (var account in discovered)
+            {
+                var key = CredentialStore.GetAccountKey(account);
+                var existingIdx = remainingExisting.FindIndex(e =>
+                    e.Client.AccountService == account.Service &&
+                    string.Equals(e.Client.AccountKey, key, StringComparison.Ordinal));
+
+                if (existingIdx >= 0)
+                {
+                    reconciled.Add(remainingExisting[existingIdx]);
+                    remainingExisting.RemoveAt(existingIdx);
+                }
+                else
+                {
+                    reconciled.Add((new ClaudeApiClient(account), null));
+                    changed = true;
+                }
+            }
+
+            if (remainingExisting.Count > 0)
+            {
+                changed = true;
+                foreach (var (removedClient, _) in remainingExisting)
+                    removedClient.Dispose();
+            }
+
+            if (changed || reconciled.Count != _accounts.Count)
+            {
+                _accounts.Clear();
+                _accounts.AddRange(reconciled);
+                _stateVersion++;
+            }
         }
     }
 
-    private async Task RefreshClaudeCodexAsync(bool force)
+    private static bool IsServiceShown(ServiceType service, SettingsSnapshot settings) => service switch
     {
-        if (force) LoadAccounts();
-        List<(ClaudeApiClient Client, UsageData? Usage)> snapshot;
-        lock (_lock) snapshot = _accounts.ToList();
+        ServiceType.Claude => settings.ShowClaude,
+        ServiceType.Codex => settings.ShowCodex,
+        ServiceType.Antigravity => settings.ShowAntigravity,
+        _ => true
+    };
 
-        for (var i = 0; i < snapshot.Count; i++)
+    private async Task RefreshClaudeCodexAsync(bool force, ServiceType? targetService = null)
+    {
+        await _accountsGate.WaitAsync();
+        try
         {
-            var (client, previous) = snapshot[i];
-            var usage = await client.GetUsageAsync(force);
-            if (usage != null)
+            if (force)
+                CredentialStore.InvalidateWslCache();
+
+            ReconcileAccounts();
+
+            var settings = SettingsStore.Instance.ToSnapshot(includeSecrets: false);
+            List<(ClaudeApiClient Client, UsageData? Usage)> snapshot;
+            lock (_lock) snapshot = _accounts.ToList();
+
+            var anyUpdated = false;
+            for (var i = 0; i < snapshot.Count; i++)
             {
-                SettingsStore.Instance.RegisterKnownLabels(client.AccountService, usage);
-                UsageHistoryStore.Instance.Append(client.AccountKey, usage);
-                snapshot[i] = (client, usage);
+                var (client, previous) = snapshot[i];
+                if (targetService.HasValue && client.AccountService != targetService.Value)
+                    continue;
+                if (!targetService.HasValue && !IsServiceShown(client.AccountService, settings))
+                    continue;
+
+                var usage = await client.GetUsageAsync(force);
+                if (usage != null)
+                {
+                    SettingsStore.Instance.RegisterKnownLabels(client.AccountService, usage);
+                    UsageHistoryStore.Instance.Append(client.AccountKey, usage);
+                    snapshot[i] = (client, usage);
+                }
+                else
+                {
+                    snapshot[i] = (client, previous);
+                }
+                anyUpdated = true;
             }
-            else
+
+            if (anyUpdated)
             {
-                snapshot[i] = (client, previous);
+                lock (_lock)
+                {
+                    _accounts.Clear();
+                    _accounts.AddRange(snapshot);
+                    _stateVersion++;
+                }
             }
         }
-
-        lock (_lock)
+        finally
         {
-            _accounts.Clear();
-            _accounts.AddRange(snapshot);
-            _stateVersion++;
+            _accountsGate.Release();
         }
     }
 
     private async Task RefreshTogglAsync(bool force)
     {
-        var usage = await _toggl.GetUsageAsync(force);
-        lock (_lock)
+        await _togglGate.WaitAsync();
+        try
         {
-            if (usage != null)
+            var usage = await _toggl.GetUsageAsync(force);
+            lock (_lock)
             {
-                _togglUsage = usage;
-                TogglHistoryStore.Instance.Append(usage);
-                TogglHistoryStore.Instance.SaveSnapshot(usage);
+                if (usage != null)
+                {
+                    _togglUsage = usage;
+                    TogglHistoryStore.Instance.Append(usage);
+                    TogglHistoryStore.Instance.SaveSnapshot(usage);
+                }
+                _stateVersion++;
             }
-            _stateVersion++;
+        }
+        finally
+        {
+            _togglGate.Release();
         }
     }
 
     private async Task RefreshJiraAsync(bool force)
     {
-        var usage = await _jira.GetUsageAsync(force);
-        lock (_lock)
+        await _jiraGate.WaitAsync();
+        try
         {
-            if (usage != null)
+            var usage = await _jira.GetUsageAsync(force);
+            lock (_lock)
             {
-                _jiraUsage = usage;
-                JiraHistoryStore.Instance.Append(usage);
+                if (usage != null)
+                {
+                    _jiraUsage = usage;
+                    JiraHistoryStore.Instance.Append(usage);
+                }
+                _stateVersion++;
             }
-            _stateVersion++;
+        }
+        finally
+        {
+            _jiraGate.Release();
         }
     }
 

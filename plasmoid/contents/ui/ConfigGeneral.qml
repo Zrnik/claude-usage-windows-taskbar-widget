@@ -8,6 +8,7 @@ ConfigPageBase {
     ColumnLayout {
         width: root.availableWidth
         spacing: 12
+        enabled: root.settings !== null
 
         GroupBox {
             title: i18n("Show sections")
@@ -22,6 +23,10 @@ ConfigPageBase {
 
                 CheckBox { text: "Codex"; checked: root.settings ? root.settings.showCodex : false; onToggled: { root.settings.showCodex = checked; root.save() } }
                 SpinBox { from: 50; to: 600; value: root.settings ? root.settings.codexWidth : 170; editable: true; onValueModified: { root.settings.codexWidth = value; root.save() } }
+                Label { text: i18n("Width") }
+
+                CheckBox { text: "Antigravity"; checked: root.settings ? root.settings.showAntigravity !== false : false; onToggled: { root.settings.showAntigravity = checked; root.save() } }
+                SpinBox { from: 50; to: 600; value: root.settings && root.settings.antigravityWidth ? root.settings.antigravityWidth : 170; editable: true; onValueModified: { root.settings.antigravityWidth = value; root.save() } }
                 Label { text: i18n("Width") }
 
                 CheckBox { text: "Toggl Track"; checked: root.settings ? root.settings.showToggl : false; onToggled: { root.settings.showToggl = checked; root.save() } }

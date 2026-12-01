@@ -17,12 +17,14 @@ internal sealed class SettingsStore
 
     public bool ShowClaude { get; set; } = true;
     public bool ShowCodex { get; set; } = true;
+    public bool ShowAntigravity { get; set; } = true;
     public bool ShowToggl { get; set; } = true;
     public bool ShowJira { get; set; } = true;
 
     public const double DefaultTileWidth = 170;
     public double ClaudeWidth { get; set; } = DefaultTileWidth;
     public double CodexWidth { get; set; } = DefaultTileWidth;
+    public double AntigravityWidth { get; set; } = DefaultTileWidth;
     public double TogglWidth { get; set; } = DefaultTileWidth;
     public double JiraWidth { get; set; } = DefaultTileWidth;
 
@@ -55,7 +57,12 @@ internal sealed class SettingsStore
 
     public void RegisterKnownLabels(ServiceType service, UsageData usage)
     {
-        var prefix = service == ServiceType.Codex ? "Codex" : "Claude";
+        var prefix = service switch
+        {
+            ServiceType.Codex => "Codex",
+            ServiceType.Antigravity => "Antigravity",
+            _ => "Claude"
+        };
         var changed = false;
         foreach (var limit in usage.Limits)
         {
@@ -104,10 +111,12 @@ internal sealed class SettingsStore
             IncognitoMode = (int)(key.GetValue("IncognitoMode", 0) ?? 0) != 0;
             ShowClaude = (int)(key.GetValue("ShowClaude", 1) ?? 1) != 0;
             ShowCodex = (int)(key.GetValue("ShowCodex", 1) ?? 1) != 0;
+            ShowAntigravity = (int)(key.GetValue("ShowAntigravity", 1) ?? 1) != 0;
             ShowToggl = (int)(key.GetValue("ShowToggl", 1) ?? 1) != 0;
             ShowJira = (int)(key.GetValue("ShowJira", 1) ?? 1) != 0;
             ClaudeWidth = ParseWidth(key.GetValue("ClaudeWidth"), DefaultTileWidth);
             CodexWidth = ParseWidth(key.GetValue("CodexWidth"), DefaultTileWidth);
+            AntigravityWidth = ParseWidth(key.GetValue("AntigravityWidth"), DefaultTileWidth);
             TogglWidth = ParseWidth(key.GetValue("TogglWidth"), DefaultTileWidth);
             JiraWidth = ParseWidth(key.GetValue("JiraWidth"), DefaultTileWidth);
             TogglApiKey = key.GetValue("TogglApiKey") as string ?? "";
@@ -186,10 +195,12 @@ internal sealed class SettingsStore
             key.SetValue("IncognitoMode", IncognitoMode ? 1 : 0, RegistryValueKind.DWord);
             key.SetValue("ShowClaude", ShowClaude ? 1 : 0, RegistryValueKind.DWord);
             key.SetValue("ShowCodex", ShowCodex ? 1 : 0, RegistryValueKind.DWord);
+            key.SetValue("ShowAntigravity", ShowAntigravity ? 1 : 0, RegistryValueKind.DWord);
             key.SetValue("ShowToggl", ShowToggl ? 1 : 0, RegistryValueKind.DWord);
             key.SetValue("ShowJira", ShowJira ? 1 : 0, RegistryValueKind.DWord);
             key.SetValue("ClaudeWidth", ClaudeWidth.ToString(System.Globalization.CultureInfo.InvariantCulture), RegistryValueKind.String);
             key.SetValue("CodexWidth", CodexWidth.ToString(System.Globalization.CultureInfo.InvariantCulture), RegistryValueKind.String);
+            key.SetValue("AntigravityWidth", AntigravityWidth.ToString(System.Globalization.CultureInfo.InvariantCulture), RegistryValueKind.String);
             key.SetValue("TogglWidth", TogglWidth.ToString(System.Globalization.CultureInfo.InvariantCulture), RegistryValueKind.String);
             key.SetValue("JiraWidth", JiraWidth.ToString(System.Globalization.CultureInfo.InvariantCulture), RegistryValueKind.String);
             key.SetValue("TogglApiKey", TogglApiKey, RegistryValueKind.String);
@@ -248,40 +259,21 @@ internal sealed class SettingsStore
 
     public IReadOnlyList<(string Label, string Display)> GetKnownLabels()
     {
-        var result = new Dictionary<string, string>();
+        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
-        // From labels already rendered in this process (covers fresh Codex bars before history reload)
+        // From labels already rendered in this process (covers fresh bars before history reload)
         foreach (var (label, display) in _runtimeKnownLabels)
             result.TryAdd(label, display);
 
-        // From registry overrides
+        // From persisted history files (preserves service prefix before first fetch)
+        foreach (var (label, display) in UsageHistoryStore.Instance.GetKnownLabelsFromDisk())
+            result.TryAdd(label, display);
+
+        // Fallback from registry overrides & hidden limits
         foreach (var label in ChartWindowHours.Keys)
             result.TryAdd(label, label);
-
-        // From history files
-        try
-        {
-            var historyDir = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                "ClaudeUsageWidget", "history");
-            if (Directory.Exists(historyDir))
-            {
-                foreach (var file in Directory.GetFiles(historyDir, "*.json"))
-                {
-                    var fileName = Path.GetFileNameWithoutExtension(file);
-                    var prefix = fileName.StartsWith("codex", StringComparison.OrdinalIgnoreCase)
-                        ? "Codex" : "Claude";
-                    var accountKey = fileName.Replace('_', ':');
-                    var history = UsageHistoryStore.Instance.GetHistory(accountKey);
-                    if (history.Count > 0)
-                    {
-                        foreach (var label in history[^1].Limits.Keys)
-                            result.TryAdd(label, $"{prefix} / {label}");
-                    }
-                }
-            }
-        }
-        catch { }
+        foreach (var label in HiddenLimits)
+            result.TryAdd(label, label);
 
         return result.Select(kv => (kv.Key, kv.Value)).OrderBy(x => x.Value).ToList();
     }

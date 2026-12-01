@@ -7,6 +7,28 @@ public sealed class RateLimitEntry
     public string Label { get; set; } = "";
     public double Utilization { get; set; }
     public DateTimeOffset ResetsAt { get; set; }
+
+    public static bool HasValidReset(DateTimeOffset resetsAt) =>
+        resetsAt > DateTimeOffset.UnixEpoch.AddDays(1);
+
+    public static string FormatDisplayLabel(string apiLabel)
+    {
+        if (string.IsNullOrEmpty(apiLabel)) return "";
+        switch (apiLabel.ToLowerInvariant())
+        {
+            case "gemini-5h": return "GEMINI 5H";
+            case "gemini-weekly":
+            case "gemini-7d": return "GEMINI 7D";
+            case "3p-5h": return "CLAUDE/GPT 5H";
+            case "3p-weekly":
+            case "3p-7d": return "CLAUDE/GPT 7D";
+        }
+
+        var parts = apiLabel.Split('-');
+        if (parts.Length >= 2 && parts[^1].Equals("weekly", StringComparison.OrdinalIgnoreCase))
+            return string.Join(" ", parts[..^1]).ToUpperInvariant() + " 7D";
+        return parts.Length >= 2 ? parts[^1].ToUpperInvariant() : apiLabel.ToUpperInvariant();
+    }
 }
 
 public sealed class UsageData
@@ -14,6 +36,7 @@ public sealed class UsageData
     public List<RateLimitEntry> Limits { get; set; } = [];
     public double? SpendUsed { get; set; }
     public double? SpendLimit { get; set; }
+    public double? RemainingCredits { get; set; }
 }
 
 internal sealed class ClaudeApiClient : IDisposable
@@ -23,6 +46,8 @@ internal sealed class ClaudeApiClient : IDisposable
         Timeout = TimeSpan.FromSeconds(15)
     };
 
+    private readonly object _credLock = new();
+    private readonly SemaphoreSlim _antigravityGate = new(1, 1);
     private DateTimeOffset _lastFetchTime = DateTimeOffset.MinValue;
     private UsageData? _cachedUsage;
     private List<OAuthCredential> _credentials = [];
@@ -30,17 +55,34 @@ internal sealed class ClaudeApiClient : IDisposable
     private bool _noReload;
     private readonly ServiceType _service;
 
-    private OAuthCredential? _credential => _credentialIndex < _credentials.Count ? _credentials[_credentialIndex] : null;
+    private OAuthCredential? _credential
+    {
+        get
+        {
+            lock (_credLock)
+                return _credentialIndex >= 0 && _credentialIndex < _credentials.Count ? _credentials[_credentialIndex] : null;
+        }
+    }
     private readonly string? _accountKey;
 
     internal ClaudeApiClient() { }
 
     internal ClaudeApiClient(AccountInfo account)
     {
-        _credentials = [account.Credential];
+        _service = account.Service;
+        if (_service == ServiceType.Antigravity)
+        {
+            _credentials = account.Candidates is { Count: > 0 }
+                ? account.Candidates.ToList()
+                : [account.Credential];
+            _fetchInterval = TimeSpan.FromMinutes(5);
+        }
+        else
+        {
+            _credentials = [account.Credential];
+        }
         _credentialIndex = 0;
         _noReload = true;
-        _service = account.Service;
         _accountKey = CredentialStore.GetAccountKey(account);
     }
 
@@ -55,6 +97,9 @@ internal sealed class ClaudeApiClient : IDisposable
 
     public async Task<UsageData?> GetUsageAsync(bool forceRefresh = false)
     {
+        if (_service == ServiceType.Antigravity)
+            return await GetAntigravityUsageAsync(forceRefresh);
+
         // Reload credentials from disk on each fresh attempt so changes (add/remove file) take effect immediately
         if (_credentialIndex == 0 && !_noReload)
             _credentials = CredentialStore.LoadAllCredentials();
@@ -153,6 +198,79 @@ internal sealed class ClaudeApiClient : IDisposable
         {
             LastError = ex.Message;
             return _cachedUsage;
+        }
+    }
+
+    private async Task<UsageData?> GetAntigravityUsageAsync(bool forceRefresh)
+    {
+        if (!forceRefresh && _cachedUsage != null &&
+            DateTimeOffset.UtcNow - _lastFetchTime < _fetchInterval)
+        {
+            return _cachedUsage;
+        }
+
+        await _antigravityGate.WaitAsync();
+        try
+        {
+            if (!forceRefresh && _cachedUsage != null &&
+                DateTimeOffset.UtcNow - _lastFetchTime < _fetchInterval)
+            {
+                return _cachedUsage;
+            }
+
+            if (forceRefresh)
+            {
+                var fresh = await Task.Run(() =>
+                {
+                    AntigravityCliRunner.InvalidateCache();
+                    return AntigravityCliRunner.DiscoverCandidates();
+                });
+                lock (_credLock)
+                {
+                    _credentials = fresh;
+                    _credentialIndex = 0;
+                }
+            }
+
+            List<OAuthCredential> candidates;
+            lock (_credLock)
+                candidates = _credentials.ToList();
+
+            if (candidates.Count == 0)
+            {
+                LastError = "Antigravity CLI (agy) not found";
+                return _cachedUsage;
+            }
+
+            var (usage, usedSource, error) = await AntigravityCliRunner.FetchUsageAsync(candidates);
+            if (!string.IsNullOrEmpty(usedSource))
+            {
+                lock (_credLock)
+                {
+                    var idx = _credentials.FindIndex(c => c.SourcePath == usedSource);
+                    if (idx >= 0) _credentialIndex = idx;
+                }
+            }
+
+            if (usage != null)
+            {
+                LastError = null;
+                _cachedUsage = usage;
+                _lastFetchTime = DateTimeOffset.UtcNow;
+                return _cachedUsage;
+            }
+
+            LastError = error ?? "Failed to fetch Antigravity usage";
+            return _cachedUsage;
+        }
+        catch (Exception ex)
+        {
+            LastError = ex.Message;
+            return _cachedUsage;
+        }
+        finally
+        {
+            _antigravityGate.Release();
         }
     }
 
@@ -317,8 +435,8 @@ internal sealed class ClaudeApiClient : IDisposable
         if (_credential == null || string.IsNullOrEmpty(_credential.RefreshToken))
             return false;
 
-        // Codex refresh not implemented — token valid for ~10 days, user can re-login
-        if (_service == ServiceType.Codex) return false;
+        // Codex / Antigravity refresh not implemented here
+        if (_service is ServiceType.Codex or ServiceType.Antigravity) return false;
 
         try
         {
@@ -356,5 +474,5 @@ internal sealed class ClaudeApiClient : IDisposable
         }
     }
 
-    public void Dispose() { }
+    public void Dispose() => _antigravityGate.Dispose();
 }

@@ -24,7 +24,7 @@ ConfigPageBase {
                     }
                 }
                 Button {
-                    text: i18n("Refresh Claude / Codex")
+                    text: i18n("Refresh AI Services")
                     onClicked: Api.refresh("accounts", function() { root.reload() })
                 }
             }

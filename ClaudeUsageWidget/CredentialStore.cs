@@ -4,12 +4,13 @@ using System.Text.Json.Nodes;
 
 namespace ClaudeUsageWidgetProvider;
 
-internal enum ServiceType { Claude, Codex, Toggl, Jira }
+internal enum ServiceType { Claude, Codex, Antigravity, Toggl, Jira }
 
 internal sealed record AccountInfo(
     ServiceType Service,
     OAuthCredential Credential,
-    string Label
+    string Label,
+    IReadOnlyList<OAuthCredential>? Candidates = null
 );
 
 internal sealed class OAuthCredential
@@ -93,11 +94,11 @@ internal static class CredentialStore
     }
 
     public static OAuthCredential? LoadCredential()
-        => LoadAllAccounts().FirstOrDefault(a => a.Service == ServiceType.Claude)?.Credential;
+        => LoadAllAccounts(includeAntigravity: false).FirstOrDefault(a => a.Service == ServiceType.Claude)?.Credential;
 
     /// <summary>Backward compat pro ClaudeApiClient.RefreshTokenAsync re-read paths.</summary>
     public static List<OAuthCredential> LoadAllCredentials()
-        => LoadAllAccounts().Where(a => a.Service == ServiceType.Claude).Select(a => a.Credential).ToList();
+        => LoadAllAccounts(includeAntigravity: false).Where(a => a.Service == ServiceType.Claude).Select(a => a.Credential).ToList();
 
     public static void SaveCredential(OAuthCredential credential)
     {
@@ -206,6 +207,7 @@ internal static class CredentialStore
     internal static void InvalidateWslCache()
     {
         lock (_wslCacheLock) { _wslFilesCache = null; }
+        AntigravityCliRunner.InvalidateCache();
     }
 
     // Známé WSL distribuce — enumerace UNC rootu (\\wsl.localhost\) v .NET nefunguje, ale podcesty
@@ -369,7 +371,7 @@ internal static class CredentialStore
 
     /// <summary>Jediný vstupní bod pro načtení všech účtů. Prochází <see cref="AllSources"/>
     /// v pevném pořadí, skipuje expired credentials a dedupuje per-account. "First working wins".</summary>
-    public static List<AccountInfo> LoadAllAccounts()
+    public static List<AccountInfo> LoadAllAccounts(bool includeAntigravity = true)
     {
         var result = new List<AccountInfo>();
         var seen = new HashSet<string>();
@@ -390,6 +392,13 @@ internal static class CredentialStore
             if (!seen.Add(key)) continue;
 
             result.Add(new AccountInfo(source.Service, cred, source.Label));
+        }
+
+        if (includeAntigravity)
+        {
+            var agyCandidates = AntigravityCliRunner.DiscoverCandidates();
+            if (agyCandidates.Count > 0)
+                result.Add(new AccountInfo(ServiceType.Antigravity, agyCandidates[0], "antigravity", agyCandidates));
         }
 
         return result;
@@ -500,6 +509,9 @@ internal static class CredentialStore
 
     internal static string? GetAccountKey(string token, ServiceType service)
     {
+        if (service == ServiceType.Antigravity)
+            return "antigravity:default";
+
         if (service == ServiceType.Claude)
         {
             // Pokus o org_id, fallback na sub (standard JWT claim)
