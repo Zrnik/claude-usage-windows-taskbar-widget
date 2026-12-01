@@ -1,98 +1,27 @@
 # Testing Patterns
 
-**Analysis Date:** 2026-03-05
+## Test Framework & Build Enforcement
 
-## Test Framework
+- **Framework**: xUnit in `tests/ClaudeUsageWidget.Tests/` (`net8.0`), covering `ClaudeUsageWidget.Core` and `ClaudeUsageWidget.LinuxDaemon`.
+- **Compiler Guardrails**: `Directory.Build.props` enforces `TreatWarningsAsErrors` across `ClaudeUsageWidget.sln`.
+- **Primary Check Command**: `make check` runs `dotnet test ClaudeUsageWidget.sln`, which cross-builds `ClaudeUsageWidget` (Windows WPF host), `ClaudeUsageWidget.Core`, `ClaudeUsageWidget.LinuxDaemon`, and `ClaudeUsageWidget.Tests`, and runs the xUnit suite.
 
-**Runner:**
-- Not detected - No test projects found in codebase
+## Verification Layers
 
-**Assertion Library:**
-- Not applicable
+- **Unit & Integration Tests (`tests/ClaudeUsageWidget.Tests/`)**:
+  - Cover shared parsers, pace/prediction logic, credential and WSL path resolution, XDG JSON persistence, and daemon runtime behavior without touching live external APIs or host credentials.
+  - Organize tests by area/class (`*Tests.cs`).
+- **Daemon Smoke Test (`./scripts/smoke-daemon.sh`)**:
+  - Starts `ClaudeUsageWidget.LinuxDaemon` in an isolated environment and verifies `/health` and `/state` HTTP JSON endpoints end-to-end.
+- **Plasmoid QML Validation**:
+  - `/usr/lib/qt6/bin/qmllint plasmoid/contents/ui/*.qml plasmoid/contents/config/*.qml` checks QML syntax and module imports across all Plasma UI and configuration pages.
 
-**Run Commands:**
-- No test commands configured
+## Test Isolation & Fixtures
 
-## Test File Organization
+- **No Host State or Network Dependencies**: Override `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, and `XDG_STATE_HOME` (or use disposable temp directories cleaned up in `IDisposable`/`finally`) when testing stores or daemon startup; never read `~/.claude`, `~/.codex`, or invoke real `agy` / `wsl.exe` binaries in automated tests.
+- **Inline / Fixture Payloads**: Feed synthetic JSON strings directly to `AntigravityCliRunner`, `CredentialStore`, and API parsing helpers to verify malformed nodes, missing keys, and non-finite floating-point values (`NaN`, `Infinity`).
 
-**Location:**
-- Not applicable - No test files present
+## Manual Verification
 
-**Naming:**
-- Not applicable
-
-**Structure:**
-- Not applicable
-
-## Test Structure
-
-**Suite Organization:**
-- Not applicable - No test framework in use
-
-**Patterns:**
-- Not applicable
-
-## Mocking
-
-**Framework:**
-- Not detected
-
-**Patterns:**
-- Not applicable
-
-**What to Mock:**
-- Not applicable
-
-**What NOT to Mock:**
-- Not applicable
-
-## Fixtures and Factories
-
-**Test Data:**
-- Not applicable
-
-**Location:**
-- Not applicable
-
-## Coverage
-
-**Requirements:** Not enforced
-
-**View Coverage:**
-- No coverage tools configured
-
-## Test Types
-
-**Unit Tests:**
-- Not present
-
-**Integration Tests:**
-- Not present
-
-**E2E Tests:**
-- Not present
-
-## Current Testing State
-
-**No automated testing framework is present.** The codebase consists of:
-- `ClaudeApiClient.cs` (175 lines) - HTTP client with caching, token refresh, org/usage API calls
-- `CredentialStore.cs` (118 lines) - OAuth credential loading/saving with WSL support
-- `WidgetProvider.cs` (221 lines) - Widget lifecycle management, template loading, update dispatch
-- `FactoryHelper.cs` (89 lines) - COM interop factory registration
-- `Program.cs` (26 lines) - Entry point and COM registration
-
-**Challenging areas without tests:**
-- `ClaudeApiClient.GetUsageAsync()` - Complex retry logic with stale data fallback
-- `CredentialStore.LoadCredential()` - Multi-path credential discovery (Windows + WSL)
-- `WidgetProvider.UpdateWidgetAsync()` - Credential validation, token refresh, API coordination
-- `ClaudeApiClient.RefreshTokenAsync()` - Token refresh logic with JSON parsing
-- Exception handling with graceful degradation - All methods swallow exceptions broadly
-
-**Manual testing only:**
-- Console mode: `CLAUDE_WIDGET_CONSOLE=1` flag or `--console` argument runs in console instead of background
-- Widget creation/deletion through Windows Widgets platform
-- Manual credential file creation at `~/.claude/.credentials.json`
-
----
-
-*Testing analysis: 2026-03-05*
+- **Windows WPF Host**: Run `dev-run.cmd` on Windows to verify taskbar embedding, multi-monitor DPI scaling, popup positioning, toast notifications, and WSL/native `agy` discovery.
+- **KDE Plasma Integration**: Deploy locally with `./scripts/install-linux-user.sh` or build packages with `./scripts/build-deb.sh` / `./scripts/build-rpm.sh` to verify panel sizing, hover popups, and settings persistence in Plasma 6.
