@@ -19,6 +19,7 @@ PlasmoidItem {
     property string updateBaselineStartedAt: ""
     readonly property bool isUpdating: root.localUpdating || !!(root.daemonState && root.daemonState.updating === true)
     readonly property int fallbackPanelHeight: 36
+    readonly property bool showIcons: !(root.daemonState && root.daemonState.settings && root.daemonState.settings.showIcons === false)
     readonly property bool togglVisible: !!(root.daemonState && root.daemonState.settings && root.daemonState.settings.showToggl === true)
     readonly property bool jiraVisible: {
         if (!root.daemonState || !root.daemonState.settings || !root.daemonState.settings.showJira)
@@ -192,6 +193,7 @@ PlasmoidItem {
             Repeater {
                 model: root.accountTilesModel
                 delegate: ServiceTile {
+                    showIcon: root.showIcons
                     tileWidth: modelData.width
                     iconSource: modelData.service === "codex"
                         ? "../images/codex-logo.png"
@@ -214,6 +216,7 @@ PlasmoidItem {
 
             ServiceTile {
                 visible: root.togglVisible
+                showIcon: root.showIcons
                 tileWidth: root.daemonState && root.daemonState.settings ? root.daemonState.settings.togglWidth : 170
                 iconSource: "../images/toggl-logo.png"
                 bars: root.togglBarsModel
@@ -230,6 +233,7 @@ PlasmoidItem {
 
             JiraTile {
                 visible: root.jiraVisible
+                showIcon: root.showIcons
                 tileWidth: root.daemonState && root.daemonState.settings ? root.daemonState.settings.jiraWidth : 170
                 data: root.daemonState && root.daemonState.jira ? root.daemonState.jira.usage : null
                 errorText: root.daemonState && root.daemonState.jira ? root.daemonState.jira.lastError || "" : ""

@@ -8,7 +8,7 @@ ConfigPageBase {
     component WidthSpinBox: SpinBox {
         id: spin
         property string settingKey: ""
-        from: 50
+        from: 24
         to: 600
         stepSize: 5
         editable: true
@@ -88,6 +88,11 @@ ConfigPageBase {
             Layout.fillWidth: true
             ColumnLayout {
                 anchors.fill: parent
+                CheckBox {
+                    text: i18n("Show icons")
+                    checked: root.settings ? root.settings.showIcons !== false : true
+                    onToggled: root.updateSettings(function(copy) { copy.showIcons = checked })
+                }
                 CheckBox {
                     text: i18n("Threshold notifications (75%, 90%)")
                     checked: root.settings ? root.settings.notificationsEnabled : false

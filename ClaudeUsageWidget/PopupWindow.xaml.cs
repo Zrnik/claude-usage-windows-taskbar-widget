@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 
 namespace ClaudeUsageWidgetProvider;
@@ -40,10 +41,56 @@ public partial class PopupWindow : Window
         SetWindowLong(hwnd, GWL_EXSTYLE, exStyle | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW);
     }
 
-    public void UpdateAndShow(UsageData? data, string? errorMessage, string credentialPath,
-        double widgetLeft, double widgetTop, string? accountKey = null)
+    private void AddPopupHeader(ServiceType service, string title)
+    {
+        var header = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Margin = new Thickness(0, 0, 0, 5)
+        };
+
+        var icon = new Image
+        {
+            Width = 16,
+            Height = 16,
+            Source = new BitmapImage(new Uri(service switch
+            {
+                ServiceType.Claude => "pack://application:,,,/Assets/claude-logo.png",
+                ServiceType.Codex => "pack://application:,,,/Assets/codex-logo.png",
+                ServiceType.Antigravity => "pack://application:,,,/Assets/antigravity-logo.png",
+                ServiceType.Toggl => "pack://application:,,,/Assets/toggl-logo.png",
+                ServiceType.Jira => "pack://application:,,,/Assets/jira-logo.png",
+                _ => "pack://application:,,,/Assets/claude-logo.png"
+            })),
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 6, 0)
+        };
+        RenderOptions.SetBitmapScalingMode(icon, BitmapScalingMode.HighQuality);
+
+        var titleBlock = new TextBlock
+        {
+            Text = title,
+            Foreground = new SolidColorBrush(Color.FromRgb(0xCC, 0xCC, 0xCC)),
+            FontSize = 10,
+            FontWeight = FontWeights.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+
+        header.Children.Add(icon);
+        header.Children.Add(titleBlock);
+        LimitsPanel.Children.Add(header);
+    }
+
+    internal void UpdateAndShow(UsageData? data, string? errorMessage, string credentialPath,
+        double widgetLeft, double widgetTop, string? accountKey = null, ServiceType service = ServiceType.Claude)
     {
         LimitsPanel.Children.Clear();
+        AddPopupHeader(service, service switch
+        {
+            ServiceType.Codex => "OPENAI CODEX",
+            ServiceType.Antigravity => "GOOGLE ANTIGRAVITY",
+            _ => "CLAUDE"
+        });
 
         if (data != null)
         {
@@ -241,6 +288,8 @@ public partial class PopupWindow : Window
         double widgetLeft, double widgetTop)
     {
         LimitsPanel.Children.Clear();
+        AddPopupHeader(ServiceType.Jira,
+            data != null && !string.IsNullOrEmpty(data.ProjectKey) ? $"JIRA · {data.ProjectKey}" : "JIRA");
 
         if (data != null)
             BuildJiraPopup(data);
@@ -292,15 +341,6 @@ public partial class PopupWindow : Window
 
     private void BuildJiraPopup(JiraUsageData data)
     {
-        // Header
-        LimitsPanel.Children.Add(new TextBlock
-        {
-            Text = $"JIRA · {data.ProjectKey}",
-            Foreground = Brushes.Gray,
-            FontSize = 9,
-            Margin = new Thickness(0, 0, 0, 4)
-        });
-
         // My status breakdown
         int myTotal = data.MyByCategory.Values.Sum();
         int todo = data.MyByCategory.TryGetValue("new", out var n) ? n : 0;
@@ -728,6 +768,7 @@ public partial class PopupWindow : Window
         double widgetLeft, double widgetTop)
     {
         LimitsPanel.Children.Clear();
+        AddPopupHeader(ServiceType.Toggl, "TOGGL TRACK");
 
         if (data != null)
         {
@@ -800,15 +841,6 @@ public partial class PopupWindow : Window
         double requiredHoursPerDay = (impliedRate > 0 && wdRemainingFractional > 0)
             ? remaining / (impliedRate * wdRemainingFractional) : 0;
         double pct = data.TargetCzk > 0 ? Math.Min(100.0, data.EarnedCzk / data.TargetCzk * 100.0) : 0;
-
-        // Header
-        LimitsPanel.Children.Add(new TextBlock
-        {
-            Text = "TOGGL TRACK",
-            Foreground = Brushes.Gray,
-            FontSize = 9,
-            Margin = new Thickness(0, 0, 0, 4)
-        });
 
         // Progress bar same style as Claude popup
         var barContainer = new Grid { Height = 14, Margin = new Thickness(0, 0, 0, 4) };

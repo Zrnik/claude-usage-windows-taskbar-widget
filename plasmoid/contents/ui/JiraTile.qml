@@ -3,6 +3,7 @@ import "Format.js" as Format
 
 Item {
     id: root
+    property bool showIcon: true
     property string iconSource: "../images/jira-logo.png"
     property real tileWidth: 170
     property var data: null
@@ -19,11 +20,13 @@ Item {
         Item {
             width: 24
             height: root.height
+            visible: root.showIcon
             Image { width: 20; height: 20; anchors.centerIn: parent; source: root.iconSource; smooth: true }
         }
-        Item { width: 4; height: root.height }
+        Item { width: 4; height: root.height; visible: root.showIcon }
+        Item { width: 2; height: root.height; visible: !root.showIcon }
         Column {
-            width: Math.max(0, root.width - 28)
+            width: Math.max(0, root.width - (root.showIcon ? 28 : 4))
             height: root.height - 10
             anchors.verticalCenter: parent.verticalCenter
             spacing: 2

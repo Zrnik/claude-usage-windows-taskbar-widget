@@ -3,6 +3,7 @@ import "Format.js" as Format
 
 Item {
     id: root
+    property bool showIcon: true
     property string iconSource: "../images/toggl-logo.png"
     property real tileWidth: 170
     property var data: null
@@ -20,6 +21,7 @@ Item {
         Item {
             width: 24
             height: root.height
+            visible: root.showIcon
             Rectangle {
                 width: 18
                 height: 18
@@ -45,10 +47,11 @@ Item {
                 fillMode: Image.PreserveAspectFit
             }
         }
-        Item { width: 4; height: root.height }
+        Item { width: 4; height: root.height; visible: root.showIcon }
+        Item { width: 2; height: root.height; visible: !root.showIcon }
         Column {
             id: barColumn
-            width: Math.max(0, root.width - 28)
+            width: Math.max(0, root.width - (root.showIcon ? 28 : 4))
             height: Math.max(22, root.height - 8)
             anchors.verticalCenter: parent.verticalCenter
             spacing: root.height < 30 ? 1 : 2

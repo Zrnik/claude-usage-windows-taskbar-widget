@@ -9,7 +9,27 @@ Column {
     width: 260
     spacing: 0
 
-    Text { text: "TOGGL TRACK"; color: Style.muted; font.pixelSize: 9; height: 16 }
+    Row {
+        width: parent.width
+        height: 20
+        spacing: 6
+        Image {
+            width: 16
+            height: 16
+            anchors.verticalCenter: parent.verticalCenter
+            source: "../images/toggl-logo.png"
+            fillMode: Image.PreserveAspectFit
+            smooth: true
+        }
+        Text {
+            anchors.verticalCenter: parent.verticalCenter
+            text: "TOGGL TRACK"
+            color: Style.subtext
+            font.pixelSize: 10
+            font.bold: true
+        }
+    }
+    Item { width: 1; height: 4 }
 
     ProgressBarLite {
         width: parent.width

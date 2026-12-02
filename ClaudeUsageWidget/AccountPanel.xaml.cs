@@ -26,6 +26,14 @@ public partial class AccountPanel : UserControl
             ServiceType.Jira => "pack://application:,,,/Assets/jira-logo.png",
             _ => "pack://application:,,,/Assets/claude-logo.png"
         }));
+        SetShowIcon(SettingsStore.Instance.ShowIcons);
+    }
+
+    public void SetShowIcon(bool show)
+    {
+        ServiceIcon.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        IconColumn.Width = show ? new GridLength(20) : new GridLength(0);
+        IconGapColumn.Width = show ? new GridLength(4) : new GridLength(0);
     }
 
     public void SetTileWidth(double width)

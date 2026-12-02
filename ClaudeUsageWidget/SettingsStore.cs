@@ -20,6 +20,7 @@ internal sealed class SettingsStore
     public bool ShowAntigravity { get; set; } = true;
     public bool ShowToggl { get; set; } = true;
     public bool ShowJira { get; set; } = true;
+    public bool ShowIcons { get; set; } = true;
 
     public const double DefaultTileWidth = 170;
     public double ClaudeWidth { get; set; } = DefaultTileWidth;
@@ -114,6 +115,7 @@ internal sealed class SettingsStore
             ShowAntigravity = (int)(key.GetValue("ShowAntigravity", 1) ?? 1) != 0;
             ShowToggl = (int)(key.GetValue("ShowToggl", 1) ?? 1) != 0;
             ShowJira = (int)(key.GetValue("ShowJira", 1) ?? 1) != 0;
+            ShowIcons = (int)(key.GetValue("ShowIcons", 1) ?? 1) != 0;
             ClaudeWidth = ParseWidth(key.GetValue("ClaudeWidth"), DefaultTileWidth);
             CodexWidth = ParseWidth(key.GetValue("CodexWidth"), DefaultTileWidth);
             AntigravityWidth = ParseWidth(key.GetValue("AntigravityWidth"), DefaultTileWidth);
@@ -198,6 +200,7 @@ internal sealed class SettingsStore
             key.SetValue("ShowAntigravity", ShowAntigravity ? 1 : 0, RegistryValueKind.DWord);
             key.SetValue("ShowToggl", ShowToggl ? 1 : 0, RegistryValueKind.DWord);
             key.SetValue("ShowJira", ShowJira ? 1 : 0, RegistryValueKind.DWord);
+            key.SetValue("ShowIcons", ShowIcons ? 1 : 0, RegistryValueKind.DWord);
             key.SetValue("ClaudeWidth", ClaudeWidth.ToString(System.Globalization.CultureInfo.InvariantCulture), RegistryValueKind.String);
             key.SetValue("CodexWidth", CodexWidth.ToString(System.Globalization.CultureInfo.InvariantCulture), RegistryValueKind.String);
             key.SetValue("AntigravityWidth", AntigravityWidth.ToString(System.Globalization.CultureInfo.InvariantCulture), RegistryValueKind.String);
@@ -252,7 +255,7 @@ internal sealed class SettingsStore
     {
         if (raw is string s &&
             double.TryParse(s, System.Globalization.NumberStyles.Any,
-                System.Globalization.CultureInfo.InvariantCulture, out var w) && w >= 50 && w <= 600)
+                System.Globalization.CultureInfo.InvariantCulture, out var w) && w >= 24 && w <= 600)
             return w;
         return fallback;
     }
