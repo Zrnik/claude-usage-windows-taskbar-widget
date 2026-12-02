@@ -12,10 +12,17 @@ if [ ! -f "$DEB" ]; then
     "$ROOT/scripts/build-deb.sh"
 fi
 
+old_plasma_pid="$(pgrep -u "$(id -u)" -x plasmashell | head -n 1 || true)"
 sudo dpkg -i "$DEB"
 systemctl --user daemon-reload
 systemctl --user reset-failed claude-usage-widget.service || true
 systemctl --user enable --now claude-usage-widget.service
+
+current_plasma_pid="$(pgrep -u "$(id -u)" -x plasmashell | head -n 1 || true)"
+if { [ -z "$old_plasma_pid" ] || [ "$current_plasma_pid" = "$old_plasma_pid" ]; } &&
+  systemctl --user is-active --quiet plasma-plasmashell.service 2>/dev/null; then
+  systemctl --user restart plasma-plasmashell.service || true
+fi
 
 if command -v kpackagetool6 >/dev/null 2>&1; then
   kpackagetool6 --type Plasma/Applet --show eu.zrnik.ai-usage-widget >/dev/null 2>&1 || true

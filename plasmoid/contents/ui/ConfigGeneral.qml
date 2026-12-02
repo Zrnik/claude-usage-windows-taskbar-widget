@@ -5,6 +5,50 @@ import QtQuick.Layouts
 ConfigPageBase {
     id: root
 
+    component WidthSpinBox: SpinBox {
+        id: spin
+        property string settingKey: ""
+        from: 50
+        to: 600
+        stepSize: 5
+        editable: true
+        value: root.settings && spin.settingKey && root.settings[spin.settingKey] ? root.settings[spin.settingKey] : 170
+
+        function commitValue(nextValue) {
+            var clamped = Math.max(spin.from, Math.min(spin.to, Math.round(nextValue)))
+            if (!root.settings || !spin.settingKey || root.settings[spin.settingKey] === clamped)
+                return
+            root.updateSettings(function(copy) { copy[spin.settingKey] = clamped })
+        }
+
+        function commitText() {
+            var input = spin.contentItem
+            if (!input || input.text === undefined)
+                return
+            var parsed = parseInt(String(input.text).trim(), 10)
+            if (!isNaN(parsed))
+                spin.commitValue(parsed)
+        }
+
+        onValueModified: commitValue(value)
+
+        Connections {
+            target: spin.contentItem
+            ignoreUnknownSignals: true
+            function onEditingFinished() {
+                spin.commitText()
+            }
+        }
+    }
+
+    function saveConfig() {
+        claudeWidthSpin.commitText()
+        codexWidthSpin.commitText()
+        antigravityWidthSpin.commitText()
+        togglWidthSpin.commitText()
+        jiraWidthSpin.commitText()
+    }
+
     ColumnLayout {
         width: root.availableWidth
         spacing: 12
@@ -17,24 +61,24 @@ ConfigPageBase {
                 columns: 3
                 anchors.fill: parent
 
-                CheckBox { text: "Claude"; checked: root.settings ? root.settings.showClaude : false; onToggled: { root.settings.showClaude = checked; root.save() } }
-                SpinBox { from: 50; to: 600; value: root.settings ? root.settings.claudeWidth : 170; editable: true; onValueModified: { root.settings.claudeWidth = value; root.save() } }
+                CheckBox { text: "Claude"; checked: root.settings ? root.settings.showClaude : false; onToggled: root.updateSettings(function(copy) { copy.showClaude = checked }) }
+                WidthSpinBox { id: claudeWidthSpin; settingKey: "claudeWidth" }
                 Label { text: i18n("Width") }
 
-                CheckBox { text: "Codex"; checked: root.settings ? root.settings.showCodex : false; onToggled: { root.settings.showCodex = checked; root.save() } }
-                SpinBox { from: 50; to: 600; value: root.settings ? root.settings.codexWidth : 170; editable: true; onValueModified: { root.settings.codexWidth = value; root.save() } }
+                CheckBox { text: "Codex"; checked: root.settings ? root.settings.showCodex : false; onToggled: root.updateSettings(function(copy) { copy.showCodex = checked }) }
+                WidthSpinBox { id: codexWidthSpin; settingKey: "codexWidth" }
                 Label { text: i18n("Width") }
 
-                CheckBox { text: "Antigravity"; checked: root.settings ? root.settings.showAntigravity !== false : false; onToggled: { root.settings.showAntigravity = checked; root.save() } }
-                SpinBox { from: 50; to: 600; value: root.settings && root.settings.antigravityWidth ? root.settings.antigravityWidth : 170; editable: true; onValueModified: { root.settings.antigravityWidth = value; root.save() } }
+                CheckBox { text: "Antigravity"; checked: root.settings ? root.settings.showAntigravity !== false : false; onToggled: root.updateSettings(function(copy) { copy.showAntigravity = checked }) }
+                WidthSpinBox { id: antigravityWidthSpin; settingKey: "antigravityWidth" }
                 Label { text: i18n("Width") }
 
-                CheckBox { text: "Toggl Track"; checked: root.settings ? root.settings.showToggl : false; onToggled: { root.settings.showToggl = checked; root.save() } }
-                SpinBox { from: 50; to: 600; value: root.settings ? root.settings.togglWidth : 170; editable: true; onValueModified: { root.settings.togglWidth = value; root.save() } }
+                CheckBox { text: "Toggl Track"; checked: root.settings ? root.settings.showToggl : false; onToggled: root.updateSettings(function(copy) { copy.showToggl = checked }) }
+                WidthSpinBox { id: togglWidthSpin; settingKey: "togglWidth" }
                 Label { text: i18n("Width") }
 
-                CheckBox { text: "JIRA"; checked: root.settings ? root.settings.showJira : false; onToggled: { root.settings.showJira = checked; root.save() } }
-                SpinBox { from: 50; to: 600; value: root.settings ? root.settings.jiraWidth : 170; editable: true; onValueModified: { root.settings.jiraWidth = value; root.save() } }
+                CheckBox { text: "JIRA"; checked: root.settings ? root.settings.showJira : false; onToggled: root.updateSettings(function(copy) { copy.showJira = checked }) }
+                WidthSpinBox { id: jiraWidthSpin; settingKey: "jiraWidth" }
                 Label { text: i18n("Width") }
             }
         }
@@ -47,17 +91,17 @@ ConfigPageBase {
                 CheckBox {
                     text: i18n("Threshold notifications (75%, 90%)")
                     checked: root.settings ? root.settings.notificationsEnabled : false
-                    onToggled: { root.settings.notificationsEnabled = checked; root.save() }
+                    onToggled: root.updateSettings(function(copy) { copy.notificationsEnabled = checked })
                 }
                 CheckBox {
                     text: i18n("Notify on limit reset")
                     checked: root.settings ? root.settings.notifyOnReset : false
-                    onToggled: { root.settings.notifyOnReset = checked; root.save() }
+                    onToggled: root.updateSettings(function(copy) { copy.notifyOnReset = checked })
                 }
                 CheckBox {
                     text: i18n("Incognito mode")
                     checked: root.settings ? root.settings.incognitoMode : false
-                    onToggled: { root.settings.incognitoMode = checked; root.save() }
+                    onToggled: root.updateSettings(function(copy) { copy.incognitoMode = checked })
                 }
             }
         }

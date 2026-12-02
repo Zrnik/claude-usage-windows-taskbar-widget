@@ -6,6 +6,31 @@ var port = 0
 var baseUrl = ""
 var discovering = false
 var discoveryCallbacks = []
+var settingsListeners = []
+
+function addSettingsListener(fn) {
+    if (typeof fn !== "function")
+        return
+    if (settingsListeners.indexOf(fn) >= 0)
+        return
+    settingsListeners.push(fn)
+}
+
+function removeSettingsListener(fn) {
+    settingsListeners = settingsListeners.filter(function(listener) {
+        return listener !== fn
+    })
+}
+
+function notifySettingsSaved(data) {
+    var listeners = settingsListeners.slice()
+    for (var i = 0; i < listeners.length; i++) {
+        try {
+            listeners[i](data)
+        } catch (e) {
+        }
+    }
+}
 
 function request(method, path, body, callback) {
     ensureDaemon(function(error) {
@@ -120,7 +145,12 @@ function loadState(callback) {
 }
 
 function saveSettings(settings, callback) {
-    request("POST", "/settings", settings, callback)
+    request("POST", "/settings", settings, function(data, error) {
+        if (!error && data)
+            notifySettingsSaved(data)
+        if (callback)
+            callback(data, error)
+    })
 }
 
 function refresh(service, callback) {

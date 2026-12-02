@@ -6,15 +6,21 @@ The AI Usage Widget daemon selects the first free local endpoint in
 not prevent the widget from starting.
 
 The Debian package enables the user service at login and reloads, resets, and
-restarts it during package upgrades. An upgrade therefore replaces a failed or
-older widget daemon automatically. It deliberately does not stop an unrelated
-process that owns port 43175.
+restarts it during package upgrades, and also restarts
+`plasma-plasmashell.service` when active so `plasmashell` drops cached QML types
+and immediately loads the newly installed plasmoid files. An upgrade therefore
+replaces a failed or older widget daemon and refreshes the running applet
+automatically. It deliberately does not stop an unrelated process that owns port
+43175.
 
-Before an in-widget update installs a package, it preserves the current daemon
-settings in `~/.config/claude-usage-widget/settings.json.pre-update`. The active
-`settings.json` is not modified by the package installer. When the installation
-finishes, it restarts the daemon and requests Plasma to reload, so the widget
-immediately runs the newly installed version.
+Before an in-widget CI update installs a package, it preserves the current
+daemon settings in `~/.config/claude-usage-widget/settings.json.pre-update`. The
+active `settings.json` is not modified by the package installer. When the
+installation finishes, it restarts the daemon and restarts
+`plasma-plasmashell.service` when active (falling back to `plasmashell --replace`
+or D-Bus shell refresh) if the package upgrade did not already replace the
+`plasmashell` process, so `plasmashell` drops cached QML types and immediately
+loads the newly installed plasmoid files.
 
 ## A port collision
 

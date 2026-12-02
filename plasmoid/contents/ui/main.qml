@@ -13,204 +13,21 @@ PlasmoidItem {
     property var activeTile: null
     property string activeKind: ""
     property int activeIndex: -1
+    property var settingsListener: null
+    property bool localUpdating: false
+    property bool sawDaemonUpdating: false
+    property string updateBaselineStartedAt: ""
+    readonly property bool isUpdating: root.localUpdating || !!(root.daemonState && root.daemonState.updating === true)
     readonly property int fallbackPanelHeight: 36
-    readonly property bool togglVisible: root.daemonState && root.daemonState.settings && root.daemonState.settings.showToggl === true
-    readonly property bool jiraVisible: showJira()
-    readonly property int panelWidth: compactWidth()
-
-    width: panelWidth
-    implicitWidth: panelWidth
-    implicitHeight: fallbackPanelHeight
-    Layout.minimumWidth: panelWidth
-    Layout.preferredWidth: panelWidth
-    Layout.maximumWidth: panelWidth
-    Layout.minimumHeight: 24
-    Layout.preferredHeight: fallbackPanelHeight
-    Layout.fillHeight: true
-    Plasmoid.status: panelWidth > 1 ? PlasmaCore.Types.ActiveStatus : PlasmaCore.Types.PassiveStatus
-    Plasmoid.contextualActions: [
-        PlasmaCore.Action {
-            text: i18n("Incognito mode")
-            icon.name: "view-private"
-            checkable: true
-            checked: root.daemonState && root.daemonState.settings ? root.daemonState.settings.incognitoMode : false
-            onTriggered: toggleIncognito()
-        },
-        PlasmaCore.Action {
-            text: i18n("Refresh Toggl")
-            icon.name: "view-refresh"
-            enabled: showToggl()
-            onTriggered: Api.refresh("toggl", pollState)
-        },
-        PlasmaCore.Action {
-            text: i18n("Aktualizovat")
-            icon.name: "system-software-update"
-            onTriggered: startUpdate()
-        }
-    ]
-    preferredRepresentation: fullRepresentation
-    fullRepresentation: Item {
-        id: compactRoot
-        width: root.panelWidth
-        height: root.height > 0 ? root.height : root.fallbackPanelHeight
-        implicitWidth: root.panelWidth
-        implicitHeight: root.fallbackPanelHeight
-        Layout.minimumWidth: root.panelWidth
-        Layout.preferredWidth: root.panelWidth
-        Layout.maximumWidth: root.panelWidth
-        Layout.minimumHeight: 24
-        Layout.preferredHeight: root.fallbackPanelHeight
-        Layout.fillHeight: true
-
-        Row {
-            id: row
-            width: root.panelWidth
-            height: compactRoot.height
-            spacing: 0
-
-            Repeater {
-                model: accountTiles()
-                delegate: ServiceTile {
-                    tileWidth: modelData.width
-                    iconSource: modelData.service === "codex"
-                        ? "../images/codex-logo.png"
-                        : modelData.service === "antigravity"
-                            ? "../images/antigravity-logo.png"
-                            : "../images/claude-logo.png"
-                    bars: modelData.bars
-                    errorText: modelData.errorText
-                    onHovered: function(tile) {
-                        root.activeTile = tile
-                        root.activeKind = "account"
-                        root.activeIndex = modelData.index
-                        popupLoader.sourceComponent = accountPopupComponent
-                        popup.showFor(tile)
-                    }
-                    onUnhovered: function(tile) { popup.requestClose(tile) }
-                    onForceRefresh: Api.refresh(modelData.service, pollState)
-                }
-            }
-
-            ServiceTile {
-                visible: root.togglVisible
-                tileWidth: root.daemonState && root.daemonState.settings ? root.daemonState.settings.togglWidth : 170
-                iconSource: "../images/toggl-logo.png"
-                bars: togglBars()
-                errorText: root.daemonState && root.daemonState.toggl && !root.daemonState.toggl.usage ? root.daemonState.toggl.lastError || "" : ""
-                onHovered: function(tile) {
-                    root.activeTile = tile
-                    root.activeKind = "toggl"
-                    popupLoader.sourceComponent = togglPopupComponent
-                    popup.showFor(tile)
-                }
-                onUnhovered: function(tile) { popup.requestClose(tile) }
-                onForceRefresh: Api.refresh("toggl", pollState)
-            }
-
-            JiraTile {
-                visible: root.jiraVisible
-                tileWidth: root.daemonState && root.daemonState.settings ? root.daemonState.settings.jiraWidth : 170
-                data: root.daemonState && root.daemonState.jira ? root.daemonState.jira.usage : null
-                errorText: root.daemonState && root.daemonState.jira ? root.daemonState.jira.lastError || "" : ""
-                onHovered: function(tile) {
-                    root.activeTile = tile
-                    root.activeKind = "jira"
-                    popupLoader.sourceComponent = jiraPopupComponent
-                    popup.showFor(tile)
-                }
-                onUnhovered: function(tile) { popup.requestClose(tile) }
-                onForceRefresh: Api.refresh("jira", pollState)
-            }
-        }
-
-        PopupShell {
-            id: popup
-            panelLocation: Plasmoid.location
-            content: [
-                Loader {
-                    id: popupLoader
-                    width: 260
-                }
-            ]
-        }
+    readonly property bool togglVisible: !!(root.daemonState && root.daemonState.settings && root.daemonState.settings.showToggl === true)
+    readonly property bool jiraVisible: {
+        if (!root.daemonState || !root.daemonState.settings || !root.daemonState.settings.showJira)
+            return false
+        var s = root.daemonState.settings
+        return !!((s.jiraUrl && s.jiraEmail && s.jiraApiTokenConfigured && s.jiraProjectKey) ||
+            (root.daemonState.jira && root.daemonState.jira.usage))
     }
-
-    Timer {
-        interval: 15000
-        running: true
-        repeat: true
-        onTriggered: pollState()
-    }
-
-    Component.onCompleted: pollState()
-
-    Notification {
-        id: updateNotification
-        componentName: "eu.zrnik.ai-usage-widget"
-        eventId: "update"
-        title: i18n("AI Usage Widget")
-    }
-
-    Component {
-        id: accountPopupComponent
-        ClaudeCodexPopup {
-            account: root.daemonState && root.daemonState.accounts && root.activeIndex >= 0 && root.activeIndex < root.daemonState.accounts.length
-                ? root.daemonState.accounts[root.activeIndex]
-                : null
-            daemonState: root.daemonState
-        }
-    }
-
-    Component {
-        id: togglPopupComponent
-        TogglPopup {
-            service: root.daemonState ? root.daemonState.toggl : null
-            daemonState: root.daemonState
-        }
-    }
-
-    Component {
-        id: jiraPopupComponent
-        JiraPopup {
-            service: root.daemonState ? root.daemonState.jira : null
-            daemonState: root.daemonState
-        }
-    }
-
-    function pollState() {
-        Api.loadState(function(data, error) {
-            if (data)
-                root.daemonState = data
-        })
-    }
-
-    function toggleIncognito() {
-        if (!root.daemonState || !root.daemonState.settings)
-            return
-        var settings = root.daemonState.settings
-        settings.incognitoMode = !settings.incognitoMode
-        Api.saveSettings(settings, function(data, error) {
-            if (data)
-                root.daemonState.settings = data
-            pollState()
-        })
-    }
-
-    function startUpdate() {
-        updateNotification.text = i18n("Stahuji a instaluji aktualizaci…")
-        updateNotification.sendEvent()
-        Api.update(function(data, error) {
-            if (error) {
-                updateNotification.text = i18n("Aktualizaci se nepodařilo spustit: %1", error)
-                updateNotification.sendEvent()
-                return
-            }
-            updateNotification.text = i18n("Aktualizace byla spuštěna. Pokud je potřeba, potvrď oprávnění.")
-            updateNotification.sendEvent()
-        })
-    }
-
-    function accountTiles() {
+    readonly property var accountTilesModel: {
         if (!root.daemonState || !root.daemonState.accounts || !root.daemonState.settings)
             return [{
                 index: -1,
@@ -254,10 +71,10 @@ PlasmoidItem {
                 index: i,
                 service: account.service,
                 width: account.service === "codex"
-                    ? root.daemonState.settings.codexWidth
+                    ? (root.daemonState.settings.codexWidth || 170)
                     : account.service === "antigravity"
                         ? (root.daemonState.settings.antigravityWidth || 170)
-                        : root.daemonState.settings.claudeWidth,
+                        : (root.daemonState.settings.claudeWidth || 170),
                 bars: bars,
                 errorText: account.lastError || ""
             })
@@ -273,8 +90,7 @@ PlasmoidItem {
         }
         return out
     }
-
-    function togglBars() {
+    readonly property var togglBarsModel: {
         var service = root.daemonState ? root.daemonState.toggl : null
         var usage = service ? service.usage : null
         if (!usage) {
@@ -306,6 +122,326 @@ PlasmoidItem {
             }
         ]
     }
+    readonly property int panelWidth: {
+        if (!root.daemonState || !root.daemonState.settings)
+            return 170
+        var total = 0
+        var tiles = root.accountTilesModel
+        for (var i = 0; i < tiles.length; i++)
+            total += Number(tiles[i].width || 0)
+        if (root.togglVisible)
+            total += Number(root.daemonState.settings.togglWidth || 170)
+        if (root.jiraVisible)
+            total += Number(root.daemonState.settings.jiraWidth || 170)
+        return Math.max(1, total)
+    }
+
+    width: panelWidth
+    implicitWidth: panelWidth
+    implicitHeight: fallbackPanelHeight
+    Layout.minimumWidth: panelWidth
+    Layout.preferredWidth: panelWidth
+    Layout.maximumWidth: panelWidth
+    Layout.minimumHeight: 24
+    Layout.preferredHeight: fallbackPanelHeight
+    Layout.fillHeight: true
+    Plasmoid.status: panelWidth > 1 ? PlasmaCore.Types.ActiveStatus : PlasmaCore.Types.PassiveStatus
+    Plasmoid.contextualActions: [
+        PlasmaCore.Action {
+            text: i18n("Incognito mode")
+            icon.name: "view-private"
+            checkable: true
+            checked: root.daemonState && root.daemonState.settings ? root.daemonState.settings.incognitoMode : false
+            onTriggered: toggleIncognito()
+        },
+        PlasmaCore.Action {
+            text: i18n("Refresh Toggl")
+            icon.name: "view-refresh"
+            enabled: root.togglVisible
+            onTriggered: Api.refresh("toggl", pollState)
+        },
+        PlasmaCore.Action {
+            text: root.isUpdating ? i18n("Aktualizuji…") : i18n("Aktualizovat")
+            icon.name: "system-software-update"
+            enabled: !root.isUpdating
+            onTriggered: startUpdate()
+        }
+    ]
+    preferredRepresentation: fullRepresentation
+    fullRepresentation: Item {
+        id: compactRoot
+        width: root.panelWidth
+        height: root.height > 0 ? root.height : root.fallbackPanelHeight
+        implicitWidth: root.panelWidth
+        implicitHeight: root.fallbackPanelHeight
+        Layout.minimumWidth: root.panelWidth
+        Layout.preferredWidth: root.panelWidth
+        Layout.maximumWidth: root.panelWidth
+        Layout.minimumHeight: 24
+        Layout.preferredHeight: root.fallbackPanelHeight
+        Layout.fillHeight: true
+
+        Row {
+            id: row
+            width: root.panelWidth
+            height: compactRoot.height
+            spacing: 0
+            opacity: root.isUpdating ? 0.22 : 1.0
+            enabled: !root.isUpdating
+
+            Repeater {
+                model: root.accountTilesModel
+                delegate: ServiceTile {
+                    tileWidth: modelData.width
+                    iconSource: modelData.service === "codex"
+                        ? "../images/codex-logo.png"
+                        : modelData.service === "antigravity"
+                            ? "../images/antigravity-logo.png"
+                            : "../images/claude-logo.png"
+                    bars: modelData.bars
+                    errorText: modelData.errorText
+                    onHovered: function(tile) {
+                        root.activeTile = tile
+                        root.activeKind = "account"
+                        root.activeIndex = modelData.index
+                        popupLoader.sourceComponent = accountPopupComponent
+                        popup.showFor(tile)
+                    }
+                    onUnhovered: function(tile) { popup.requestClose(tile) }
+                    onForceRefresh: Api.refresh(modelData.service, pollState)
+                }
+            }
+
+            ServiceTile {
+                visible: root.togglVisible
+                tileWidth: root.daemonState && root.daemonState.settings ? root.daemonState.settings.togglWidth : 170
+                iconSource: "../images/toggl-logo.png"
+                bars: root.togglBarsModel
+                errorText: root.daemonState && root.daemonState.toggl && !root.daemonState.toggl.usage ? root.daemonState.toggl.lastError || "" : ""
+                onHovered: function(tile) {
+                    root.activeTile = tile
+                    root.activeKind = "toggl"
+                    popupLoader.sourceComponent = togglPopupComponent
+                    popup.showFor(tile)
+                }
+                onUnhovered: function(tile) { popup.requestClose(tile) }
+                onForceRefresh: Api.refresh("toggl", pollState)
+            }
+
+            JiraTile {
+                visible: root.jiraVisible
+                tileWidth: root.daemonState && root.daemonState.settings ? root.daemonState.settings.jiraWidth : 170
+                data: root.daemonState && root.daemonState.jira ? root.daemonState.jira.usage : null
+                errorText: root.daemonState && root.daemonState.jira ? root.daemonState.jira.lastError || "" : ""
+                onHovered: function(tile) {
+                    root.activeTile = tile
+                    root.activeKind = "jira"
+                    popupLoader.sourceComponent = jiraPopupComponent
+                    popup.showFor(tile)
+                }
+                onUnhovered: function(tile) { popup.requestClose(tile) }
+                onForceRefresh: Api.refresh("jira", pollState)
+            }
+        }
+
+        Rectangle {
+            id: updateOverlay
+            anchors.fill: parent
+            visible: root.isUpdating
+            color: "#BF1C1C1C"
+            radius: 4
+
+            Row {
+                anchors.centerIn: parent
+                spacing: 6
+
+                Item {
+                    width: 16
+                    height: 16
+                    anchors.verticalCenter: parent.verticalCenter
+
+                    Canvas {
+                        id: spinnerCanvas
+                        anchors.fill: parent
+                        antialiasing: true
+                        onVisibleChanged: if (visible) requestPaint()
+                        Component.onCompleted: requestPaint()
+                        onPaint: {
+                            var ctx = getContext("2d")
+                            ctx.reset()
+                            var cx = width / 2
+                            var cy = height / 2
+                            var r = Math.min(cx, cy) - 2
+                            ctx.lineWidth = 2.2
+                            ctx.lineCap = "round"
+                            ctx.strokeStyle = "#44FFFFFF"
+                            ctx.beginPath()
+                            ctx.arc(cx, cy, r, 0, Math.PI * 2)
+                            ctx.stroke()
+                            ctx.strokeStyle = Style.blue
+                            ctx.beginPath()
+                            ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 1.35)
+                            ctx.stroke()
+                        }
+
+                        RotationAnimator {
+                            target: spinnerCanvas
+                            from: 0
+                            to: 360
+                            duration: 900
+                            loops: Animation.Infinite
+                            running: root.isUpdating
+                        }
+                    }
+                }
+
+                Text {
+                    visible: compactRoot.width >= 96
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: i18n("Aktualizuji…")
+                    color: Style.text
+                    font.pixelSize: 10
+                    font.bold: true
+                    elide: Text.ElideRight
+                }
+            }
+        }
+
+        Connections {
+            target: root
+            function onIsUpdatingChanged() {
+                if (root.isUpdating)
+                    popup.close()
+            }
+        }
+
+        PopupShell {
+            id: popup
+            panelLocation: Plasmoid.location
+            content: [
+                Loader {
+                    id: popupLoader
+                    width: 260
+                }
+            ]
+        }
+    }
+
+    Timer {
+        interval: root.isUpdating ? 1000 : 15000
+        running: true
+        repeat: true
+        onTriggered: pollState()
+    }
+
+    Component.onCompleted: {
+        settingsListener = function(savedSettings) {
+            if (savedSettings && root.daemonState) {
+                root.daemonState = Object.assign({}, root.daemonState, { settings: savedSettings })
+            }
+            pollState()
+        }
+        Api.addSettingsListener(settingsListener)
+        pollState()
+    }
+
+    Component.onDestruction: {
+        if (settingsListener)
+            Api.removeSettingsListener(settingsListener)
+    }
+
+    Notification {
+        id: updateNotification
+        componentName: "eu.zrnik.ai-usage-widget"
+        eventId: "update"
+        title: i18n("AI Usage Widget")
+    }
+
+    Component {
+        id: accountPopupComponent
+        ClaudeCodexPopup {
+            account: root.daemonState && root.daemonState.accounts && root.activeIndex >= 0 && root.activeIndex < root.daemonState.accounts.length
+                ? root.daemonState.accounts[root.activeIndex]
+                : null
+            daemonState: root.daemonState
+        }
+    }
+
+    Component {
+        id: togglPopupComponent
+        TogglPopup {
+            service: root.daemonState ? root.daemonState.toggl : null
+            daemonState: root.daemonState
+        }
+    }
+
+    Component {
+        id: jiraPopupComponent
+        JiraPopup {
+            service: root.daemonState ? root.daemonState.jira : null
+            daemonState: root.daemonState
+        }
+    }
+
+    function pollState() {
+        Api.loadState(function(data, error) {
+            if (data) {
+                var daemonRestarted = root.updateBaselineStartedAt !== "" && data.startedAt && String(data.startedAt) !== root.updateBaselineStartedAt
+                if (data.updating === true)
+                    root.sawDaemonUpdating = true
+                root.daemonState = data
+                if (root.localUpdating && data.updating !== true && (daemonRestarted || root.sawDaemonUpdating)) {
+                    root.localUpdating = false
+                    root.sawDaemonUpdating = false
+                    root.updateBaselineStartedAt = ""
+                    if (data.updateError) {
+                        updateNotification.text = i18n("Aktualizace selhala: %1", data.updateError)
+                        updateNotification.sendEvent()
+                    } else if (daemonRestarted) {
+                        updateNotification.text = i18n("Aktualizace dokončena (v%1).", data.version || "")
+                        updateNotification.sendEvent()
+                    }
+                }
+            }
+        })
+    }
+
+    function toggleIncognito() {
+        if (!root.daemonState || !root.daemonState.settings)
+            return
+        var next = JSON.parse(JSON.stringify(root.daemonState.settings))
+        next.incognitoMode = !next.incognitoMode
+        root.daemonState = Object.assign({}, root.daemonState, { settings: next })
+        Api.saveSettings(next, function(data, error) {
+            if (data && root.daemonState)
+                root.daemonState = Object.assign({}, root.daemonState, { settings: data })
+            pollState()
+        })
+    }
+
+    function startUpdate() {
+        if (root.isUpdating)
+            return
+        root.updateBaselineStartedAt = root.daemonState && root.daemonState.startedAt ? String(root.daemonState.startedAt) : ""
+        root.sawDaemonUpdating = false
+        root.localUpdating = true
+        updateNotification.text = i18n("Stahuji a instaluji aktualizaci…")
+        updateNotification.sendEvent()
+        Api.update(function(data, error) {
+            if (error) {
+                root.localUpdating = false
+                root.sawDaemonUpdating = false
+                root.updateBaselineStartedAt = ""
+                updateNotification.text = i18n("Aktualizaci se nepodařilo spustit: %1", error)
+                updateNotification.sendEvent()
+                return
+            }
+            root.sawDaemonUpdating = true
+            updateNotification.text = i18n("Aktualizace běží. Pokud se zobrazí výzva, potvrď oprávnění.")
+            updateNotification.sendEvent()
+            pollState()
+        })
+    }
 
     function togglTodayHours(usage) {
         if (!usage || !usage.dailyBreakdown)
@@ -336,31 +472,5 @@ PlasmoidItem {
                 remainingDays++
         }
         return impliedRate > 0 && remainingDays > 0 ? remaining / (impliedRate * remainingDays) : 8
-    }
-
-    function compactWidth() {
-        if (!root.daemonState || !root.daemonState.settings)
-            return 170
-        var total = 0
-        var tiles = accountTiles()
-        for (var i = 0; i < tiles.length; i++)
-            total += Number(tiles[i].width || 0)
-        if (root.togglVisible)
-            total += Number(root.daemonState.settings.togglWidth || 170)
-        if (root.jiraVisible)
-            total += Number(root.daemonState.settings.jiraWidth || 170)
-        return Math.max(1, total)
-    }
-
-    function showToggl() {
-        return root.togglVisible
-    }
-
-    function showJira() {
-        if (!root.daemonState || !root.daemonState.settings || !root.daemonState.settings.showJira)
-            return false
-        var s = root.daemonState.settings
-        return (s.jiraUrl && s.jiraEmail && s.jiraApiTokenConfigured && s.jiraProjectKey) ||
-            (root.daemonState.jira && root.daemonState.jira.usage)
     }
 }
