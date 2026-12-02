@@ -61,9 +61,21 @@ static WebApplication BuildApplication(int port, DaemonRuntime runtime)
     });
     app.MapPost("/update", () =>
     {
-        LinuxPackageUpdater.Start();
-        return Results.Json(new { status = "started" }, DaemonRuntime.JsonOptions,
-            statusCode: StatusCodes.Status202Accepted);
+        try
+        {
+            var started = LinuxPackageUpdater.Start(runtime);
+            return Results.Json(
+                new { status = started ? "started" : "already_running", updating = true },
+                DaemonRuntime.JsonOptions,
+                statusCode: StatusCodes.Status202Accepted);
+        }
+        catch (Exception ex)
+        {
+            return Results.Json(
+                new { error = ex.Message },
+                DaemonRuntime.JsonOptions,
+                statusCode: StatusCodes.Status500InternalServerError);
+        }
     });
 
     app.MapGet("/projects/toggl", FetchTogglProjectsAsync);
@@ -202,6 +214,7 @@ internal sealed class DaemonRuntime
 
     public WidgetState GetState()
     {
+        var (updating, updateError) = LinuxPackageUpdater.GetStatus();
         lock (_lock)
         {
             return new WidgetState
@@ -209,6 +222,8 @@ internal sealed class DaemonRuntime
                 Version = Version,
                 StateVersion = _stateVersion,
                 StartedAt = _startedAt,
+                Updating = updating,
+                UpdateError = updateError,
                 Settings = SettingsStore.Instance.ToSnapshot(includeSecrets: false),
                 Accounts = _accounts.Select(a => AccountState.From(a.Client, a.Usage)).ToList(),
                 Toggl = ServiceState<TogglUsageData>.From("toggl", "Toggl Track", _togglUsage, _toggl.LastError),
@@ -472,20 +487,135 @@ internal sealed class DaemonRuntime
 internal static class LinuxPackageUpdater
 {
     private const string UpdaterPath = "/usr/bin/ai-usage-widget-update";
+    private static readonly object Gate = new();
+    private static bool _isUpdating;
+    private static string? _lastError;
 
-    public static void Start()
+    public static (bool Updating, string? LastError) GetStatus()
+    {
+        lock (Gate) return (_isUpdating, _lastError);
+    }
+
+    public static bool Start(DaemonRuntime runtime)
     {
         if (!File.Exists(UpdaterPath))
             throw new FileNotFoundException("CI updater is not installed.", UpdaterPath);
 
+        lock (Gate)
+        {
+            if (_isUpdating)
+                return false;
+
+            _isUpdating = true;
+            _lastError = null;
+        }
+
         var info = new ProcessStartInfo
         {
-            FileName = UpdaterPath,
             UseShellExecute = false,
-            CreateNoWindow = true
+            CreateNoWindow = true,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
         };
 
-        Process.Start(info);
+        if (File.Exists("/usr/bin/systemd-run") &&
+            Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR") is { Length: > 0 } xdg &&
+            File.Exists(Path.Combine(xdg, "bus")))
+        {
+            info.FileName = "/usr/bin/systemd-run";
+            info.ArgumentList.Add("--user");
+            info.ArgumentList.Add("--scope");
+            info.ArgumentList.Add(UpdaterPath);
+        }
+        else
+        {
+            info.FileName = UpdaterPath;
+        }
+
+        Process proc;
+        try
+        {
+            proc = Process.Start(info) ?? throw new InvalidOperationException("Failed to start update process.");
+        }
+        catch (Exception ex)
+        {
+            lock (Gate)
+            {
+                _isUpdating = false;
+                _lastError = ex.Message;
+            }
+            runtime.RequestStateChanged();
+            throw;
+        }
+
+        try { proc.StandardInput.Close(); } catch { }
+        runtime.RequestStateChanged();
+        _ = MonitorAsync(proc, runtime);
+        return true;
+    }
+
+    private static async Task MonitorAsync(Process proc, DaemonRuntime runtime)
+    {
+        using var _ = proc;
+        string? error = null;
+        Task<string>? stdoutTask = null;
+        Task<string>? stderrTask = null;
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(10));
+            stdoutTask = proc.StandardOutput.ReadToEndAsync(cts.Token);
+            stderrTask = proc.StandardError.ReadToEndAsync(cts.Token);
+            await proc.WaitForExitAsync(cts.Token);
+            var stdout = await stdoutTask;
+            var stderr = await stderrTask;
+
+            if (proc.ExitCode != 0)
+            {
+                var detail = LastNonEmptyLine(stderr) ?? LastNonEmptyLine(stdout);
+                error = !string.IsNullOrEmpty(detail)
+                    ? (detail.Length <= 160 ? detail : detail[..160])
+                    : $"Update failed (exit code {proc.ExitCode})";
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            try { proc.Kill(entireProcessTree: true); } catch { }
+            if (stdoutTask != null && stderrTask != null)
+            {
+                try { await Task.WhenAll(stdoutTask, stderrTask).WaitAsync(TimeSpan.FromSeconds(1)); } catch { }
+            }
+            error = "Update timed out after 10 minutes";
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            lock (Gate)
+            {
+                _isUpdating = false;
+                _lastError = error;
+            }
+            runtime.RequestStateChanged();
+        }
+    }
+
+    private static string? LastNonEmptyLine(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return null;
+
+        var lines = text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+        for (var i = lines.Length - 1; i >= 0; i--)
+        {
+            var trimmed = lines[i].Trim();
+            if (trimmed.Length > 0)
+                return trimmed;
+        }
+
+        return null;
     }
 }
 
@@ -496,6 +626,8 @@ internal sealed class WidgetState
     public string Version { get; set; } = "";
     public long StateVersion { get; set; }
     public DateTimeOffset StartedAt { get; set; }
+    public bool Updating { get; set; }
+    public string? UpdateError { get; set; }
     public SettingsSnapshot Settings { get; set; } = new();
     public List<AccountState> Accounts { get; set; } = [];
     public ServiceState<TogglUsageData> Toggl { get; set; } = new();

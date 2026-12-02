@@ -135,6 +135,8 @@ with open(state_path, encoding="utf-8") as f:
     state = json.load(f)
 
 assert health.get("ok") is True, f"Expected health.ok == True, got {health!r}"
+assert state.get("updating") is False, f"Expected state.updating is False, got {state.get('updating')!r}"
+assert state.get("updateError") is None, f"Expected state.updateError is None, got {state.get('updateError')!r}"
 assert isinstance(state.get("settings"), dict), f"Expected state.settings to be dict, got {type(state.get('settings')).__name__}"
 assert isinstance(state.get("accounts"), list), f"Expected state.accounts to be list, got {type(state.get('accounts')).__name__}"
 assert before == after, f"cli-*.log count changed during smoke test: before={before}, after={after}"

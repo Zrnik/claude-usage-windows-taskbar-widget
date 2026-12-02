@@ -115,6 +115,7 @@ public partial class MainWindow : Window
     private PopupWindow? _popup;
     private TopMostEnforcer? _topMostEnforcer;
     private UpdateInfo? _latestRelease;
+    private bool _isUpdating;
     private SettingsWindow? _settingsWindow;
 
     [DllImport("user32.dll")]
@@ -925,11 +926,74 @@ public partial class MainWindow : Window
         _latestRelease = await Updater.CheckAsync();
     }
 
+    private void RestoreCachedPanels()
+    {
+        foreach (var (client, panel, lastUsage) in _accounts)
+        {
+            if (panel.Visibility != Visibility.Visible) continue;
+            if (lastUsage != null)
+                panel.UpdateBars(lastUsage);
+            else if (client.LastError != null)
+                panel.ShowErrorState(client.LastError);
+            else
+                panel.ClearSpinner();
+        }
+
+        if (_togglAccount is { } toggl && toggl.Panel.Visibility == Visibility.Visible)
+        {
+            if (toggl.LastUsage != null)
+                toggl.Panel.UpdateTogglBars(toggl.LastUsage);
+            else if (toggl.Client.LastError != null)
+                toggl.Panel.ShowErrorState(toggl.Client.LastError);
+            else
+                toggl.Panel.ClearSpinner();
+        }
+
+        if (_jiraAccount is { } jira && jira.Panel.Visibility == Visibility.Visible)
+        {
+            if (jira.LastUsage != null)
+                jira.Panel.UpdateJiraBars(jira.LastUsage);
+            else if (jira.Client.LastError != null)
+                jira.Panel.ShowErrorState(jira.Client.LastError);
+            else
+                jira.Panel.ClearSpinner();
+        }
+    }
+
     private async Task UpdateAsync()
     {
-        var info = await Updater.FreshCheckAsync();
-        if (info == null) return;
-        Updater.LaunchUpdaterTerminal(info);
+        if (_isUpdating) return;
+        _isUpdating = true;
+
+        foreach (var (_, panel, _) in _accounts)
+            if (panel.Visibility == Visibility.Visible)
+                panel.ShowLoadingState();
+        if (_togglAccount?.Panel.Visibility == Visibility.Visible)
+            _togglAccount?.Panel.ShowLoadingState();
+        if (_jiraAccount?.Panel.Visibility == Visibility.Visible)
+            _jiraAccount?.Panel.ShowLoadingState();
+
+        StartSpinnerTimer();
+
+        try
+        {
+            var info = await Updater.FreshCheckAsync();
+            if (info == null || string.IsNullOrEmpty(info.DownloadUrl))
+            {
+                if (info != null)
+                    Updater.LaunchUpdaterTerminal(info);
+                return;
+            }
+
+            Updater.LaunchUpdaterTerminal(info);
+            await Task.Delay(TimeSpan.FromSeconds(60));
+        }
+        finally
+        {
+            _isUpdating = false;
+            StopSpinner();
+            RestoreCachedPanels();
+        }
     }
 
     private const string RunRegistryKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -996,7 +1060,12 @@ public partial class MainWindow : Window
         });
 #endif
         menu.AddSeparator();
-        if (_latestRelease != null)
+        if (_isUpdating)
+        {
+            menu.AddCheckItem("Updating...", false, false, _ => { });
+            menu.AddSeparator();
+        }
+        else if (_latestRelease != null)
         {
             var isLatest = _latestRelease.Version == Updater.CurrentVersion;
             var label = isLatest

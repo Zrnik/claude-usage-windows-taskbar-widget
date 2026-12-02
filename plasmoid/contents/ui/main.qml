@@ -14,6 +14,10 @@ PlasmoidItem {
     property string activeKind: ""
     property int activeIndex: -1
     property var settingsListener: null
+    property bool localUpdating: false
+    property bool sawDaemonUpdating: false
+    property string updateBaselineStartedAt: ""
+    readonly property bool isUpdating: root.localUpdating || !!(root.daemonState && root.daemonState.updating === true)
     readonly property int fallbackPanelHeight: 36
     readonly property bool togglVisible: !!(root.daemonState && root.daemonState.settings && root.daemonState.settings.showToggl === true)
     readonly property bool jiraVisible: {
@@ -157,8 +161,9 @@ PlasmoidItem {
             onTriggered: Api.refresh("toggl", pollState)
         },
         PlasmaCore.Action {
-            text: i18n("Aktualizovat")
+            text: root.isUpdating ? i18n("Aktualizuji…") : i18n("Aktualizovat")
             icon.name: "system-software-update"
+            enabled: !root.isUpdating
             onTriggered: startUpdate()
         }
     ]
@@ -181,6 +186,8 @@ PlasmoidItem {
             width: root.panelWidth
             height: compactRoot.height
             spacing: 0
+            opacity: root.isUpdating ? 0.22 : 1.0
+            enabled: !root.isUpdating
 
             Repeater {
                 model: root.accountTilesModel
@@ -237,6 +244,77 @@ PlasmoidItem {
             }
         }
 
+        Rectangle {
+            id: updateOverlay
+            anchors.fill: parent
+            visible: root.isUpdating
+            color: "#BF1C1C1C"
+            radius: 4
+
+            Row {
+                anchors.centerIn: parent
+                spacing: 6
+
+                Item {
+                    width: 16
+                    height: 16
+                    anchors.verticalCenter: parent.verticalCenter
+
+                    Canvas {
+                        id: spinnerCanvas
+                        anchors.fill: parent
+                        antialiasing: true
+                        onVisibleChanged: if (visible) requestPaint()
+                        Component.onCompleted: requestPaint()
+                        onPaint: {
+                            var ctx = getContext("2d")
+                            ctx.reset()
+                            var cx = width / 2
+                            var cy = height / 2
+                            var r = Math.min(cx, cy) - 2
+                            ctx.lineWidth = 2.2
+                            ctx.lineCap = "round"
+                            ctx.strokeStyle = "#44FFFFFF"
+                            ctx.beginPath()
+                            ctx.arc(cx, cy, r, 0, Math.PI * 2)
+                            ctx.stroke()
+                            ctx.strokeStyle = Style.blue
+                            ctx.beginPath()
+                            ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 1.35)
+                            ctx.stroke()
+                        }
+
+                        RotationAnimator {
+                            target: spinnerCanvas
+                            from: 0
+                            to: 360
+                            duration: 900
+                            loops: Animation.Infinite
+                            running: root.isUpdating
+                        }
+                    }
+                }
+
+                Text {
+                    visible: compactRoot.width >= 96
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: i18n("Aktualizuji…")
+                    color: Style.text
+                    font.pixelSize: 10
+                    font.bold: true
+                    elide: Text.ElideRight
+                }
+            }
+        }
+
+        Connections {
+            target: root
+            function onIsUpdatingChanged() {
+                if (root.isUpdating)
+                    popup.close()
+            }
+        }
+
         PopupShell {
             id: popup
             panelLocation: Plasmoid.location
@@ -250,7 +328,7 @@ PlasmoidItem {
     }
 
     Timer {
-        interval: 15000
+        interval: root.isUpdating ? 1000 : 15000
         running: true
         repeat: true
         onTriggered: pollState()
@@ -307,8 +385,24 @@ PlasmoidItem {
 
     function pollState() {
         Api.loadState(function(data, error) {
-            if (data)
+            if (data) {
+                var daemonRestarted = root.updateBaselineStartedAt !== "" && data.startedAt && String(data.startedAt) !== root.updateBaselineStartedAt
+                if (data.updating === true)
+                    root.sawDaemonUpdating = true
                 root.daemonState = data
+                if (root.localUpdating && data.updating !== true && (daemonRestarted || root.sawDaemonUpdating)) {
+                    root.localUpdating = false
+                    root.sawDaemonUpdating = false
+                    root.updateBaselineStartedAt = ""
+                    if (data.updateError) {
+                        updateNotification.text = i18n("Aktualizace selhala: %1", data.updateError)
+                        updateNotification.sendEvent()
+                    } else if (daemonRestarted) {
+                        updateNotification.text = i18n("Aktualizace dokončena (v%1).", data.version || "")
+                        updateNotification.sendEvent()
+                    }
+                }
+            }
         })
     }
 
@@ -326,16 +420,26 @@ PlasmoidItem {
     }
 
     function startUpdate() {
+        if (root.isUpdating)
+            return
+        root.updateBaselineStartedAt = root.daemonState && root.daemonState.startedAt ? String(root.daemonState.startedAt) : ""
+        root.sawDaemonUpdating = false
+        root.localUpdating = true
         updateNotification.text = i18n("Stahuji a instaluji aktualizaci…")
         updateNotification.sendEvent()
         Api.update(function(data, error) {
             if (error) {
+                root.localUpdating = false
+                root.sawDaemonUpdating = false
+                root.updateBaselineStartedAt = ""
                 updateNotification.text = i18n("Aktualizaci se nepodařilo spustit: %1", error)
                 updateNotification.sendEvent()
                 return
             }
-            updateNotification.text = i18n("Aktualizace byla spuštěna. Pokud je potřeba, potvrď oprávnění.")
+            root.sawDaemonUpdating = true
+            updateNotification.text = i18n("Aktualizace běží. Pokud se zobrazí výzva, potvrď oprávnění.")
             updateNotification.sendEvent()
+            pollState()
         })
     }
 
