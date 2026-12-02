@@ -100,6 +100,7 @@
 
                     <Border Height="1" Background="#333333" Margin="0,4,0,8"/>
 
+                    <CheckBox x:Name="ShowIconsCheck" Content="Show icons" Foreground="White" FontSize="11" Margin="0,0,0,8"/>
                     <CheckBox x:Name="NotificationsCheck" Content="Threshold notifications (75%, 90%)"
                               Foreground="White" FontSize="11" Margin="0,0,0,8"/>
                     <CheckBox x:Name="NotifyResetCheck" Content="Notify on limit reset"

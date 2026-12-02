@@ -5,10 +5,31 @@ Column {
     id: root
     property var service: null
     property var daemonState: null
+    readonly property string headerTitle: root.service && root.service.usage && root.service.usage.projectKey ? "JIRA · " + root.service.usage.projectKey : "JIRA"
     width: 260
     spacing: 0
 
-    Text { text: "JIRA · " + (usage() ? usage().projectKey : ""); color: Style.muted; font.pixelSize: 9; height: 16 }
+    Row {
+        width: parent.width
+        height: 20
+        spacing: 6
+        Image {
+            width: 16
+            height: 16
+            anchors.verticalCenter: parent.verticalCenter
+            source: "../images/jira-logo.png"
+            fillMode: Image.PreserveAspectFit
+            smooth: true
+        }
+        Text {
+            anchors.verticalCenter: parent.verticalCenter
+            text: root.headerTitle
+            color: Style.subtext
+            font.pixelSize: 10
+            font.bold: true
+        }
+    }
+    Item { width: 1; height: 4 }
 
     Text { text: myTotal() > 0 ? "MY ISSUES" : "No issues assigned to you in this project"; color: myTotal() > 0 ? Style.muted : Style.muted; font.pixelSize: 9; height: 16 }
 

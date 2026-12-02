@@ -22,6 +22,7 @@ internal sealed class SettingsStore
     public bool ShowAntigravity { get; set; } = true;
     public bool ShowToggl { get; set; } = true;
     public bool ShowJira { get; set; } = true;
+    public bool ShowIcons { get; set; } = true;
 
     public const double DefaultTileWidth = 170;
     public double ClaudeWidth { get; set; } = DefaultTileWidth;
@@ -118,6 +119,7 @@ internal sealed class SettingsStore
                 ShowAntigravity = ShowAntigravity,
                 ShowToggl = ShowToggl,
                 ShowJira = ShowJira,
+                ShowIcons = ShowIcons,
                 ClaudeWidth = ClaudeWidth,
                 CodexWidth = CodexWidth,
                 AntigravityWidth = AntigravityWidth,
@@ -156,6 +158,7 @@ internal sealed class SettingsStore
             ShowAntigravity = snapshot.ShowAntigravity;
             ShowToggl = snapshot.ShowToggl;
             ShowJira = snapshot.ShowJira;
+            ShowIcons = snapshot.ShowIcons;
             ClaudeWidth = ClampWidth(snapshot.ClaudeWidth, ClaudeWidth);
             CodexWidth = ClampWidth(snapshot.CodexWidth, CodexWidth);
             AntigravityWidth = ClampWidth(snapshot.AntigravityWidth, AntigravityWidth);
@@ -235,6 +238,7 @@ internal sealed class SettingsStore
             ShowAntigravity = snapshot.ShowAntigravity;
             ShowToggl = snapshot.ShowToggl;
             ShowJira = snapshot.ShowJira;
+            ShowIcons = snapshot.ShowIcons;
             ClaudeWidth = ClampWidth(snapshot.ClaudeWidth, DefaultTileWidth);
             CodexWidth = ClampWidth(snapshot.CodexWidth, DefaultTileWidth);
             AntigravityWidth = ClampWidth(snapshot.AntigravityWidth, DefaultTileWidth);
@@ -256,7 +260,7 @@ internal sealed class SettingsStore
         }
     }
 
-    private static double ClampWidth(double width, double fallback) => width is >= 50 and <= 600 ? width : fallback;
+    private static double ClampWidth(double width, double fallback) => width is >= 24 and <= 600 ? width : fallback;
     private static double ClampHour(double hour, double fallback) => hour is >= 0 and <= 24 ? hour : fallback;
 
     private static string NormalizeJiraUrl(string raw)
@@ -303,6 +307,7 @@ internal sealed class SettingsSnapshot
     public bool ShowAntigravity { get; set; } = true;
     public bool ShowToggl { get; set; } = true;
     public bool ShowJira { get; set; } = true;
+    public bool ShowIcons { get; set; } = true;
     public double ClaudeWidth { get; set; } = SettingsStore.DefaultTileWidth;
     public double CodexWidth { get; set; } = SettingsStore.DefaultTileWidth;
     public double AntigravityWidth { get; set; } = SettingsStore.DefaultTileWidth;

@@ -5,11 +5,36 @@ Column {
     id: root
     property var account: null
     property var daemonState: null
+    readonly property string serviceKey: root.account && root.account.service ? String(root.account.service) : "claude"
+    readonly property string headerTitle: serviceKey === "codex" ? "OPENAI CODEX" : serviceKey === "antigravity" ? "GOOGLE ANTIGRAVITY" : "CLAUDE"
+    readonly property string headerIcon: serviceKey === "codex" ? "../images/codex-logo.png" : serviceKey === "antigravity" ? "../images/antigravity-logo.png" : "../images/claude-logo.png"
     readonly property bool incognito: !!(root.daemonState && root.daemonState.settings && root.daemonState.settings.incognitoMode === true)
     readonly property real remainingCreditsValue: root.account && root.account.usage && root.account.usage.remainingCredits !== null && root.account.usage.remainingCredits !== undefined ? Number(root.account.usage.remainingCredits) : 0
     readonly property bool hasCredits: isFinite(remainingCreditsValue) && remainingCreditsValue > 0
     width: 260
     spacing: 0
+
+    Row {
+        width: parent.width
+        height: 20
+        spacing: 6
+        Image {
+            width: 16
+            height: 16
+            anchors.verticalCenter: parent.verticalCenter
+            source: root.headerIcon
+            fillMode: Image.PreserveAspectFit
+            smooth: true
+        }
+        Text {
+            anchors.verticalCenter: parent.verticalCenter
+            text: root.headerTitle
+            color: Style.subtext
+            font.pixelSize: 10
+            font.bold: true
+        }
+    }
+    Item { width: 1; height: 4 }
 
     Repeater {
         model: visibleLimits()

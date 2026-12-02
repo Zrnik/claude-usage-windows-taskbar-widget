@@ -564,6 +564,7 @@ public partial class MainWindow : Window
                 ServiceType.Antigravity => settings.AntigravityWidth,
                 _ => DefaultColWidth
             };
+            panel.SetShowIcon(settings.ShowIcons);
             panel.SetTileWidth(w);
             if (show) totalWidth += w;
         }
@@ -572,6 +573,7 @@ public partial class MainWindow : Window
         {
             bool togglVisible = settings.ShowToggl && !string.IsNullOrWhiteSpace(settings.TogglApiKey);
             toggl.Panel.Visibility = togglVisible ? Visibility.Visible : Visibility.Collapsed;
+            toggl.Panel.SetShowIcon(settings.ShowIcons);
             toggl.Panel.SetTileWidth(settings.TogglWidth);
             if (togglVisible) totalWidth += settings.TogglWidth;
         }
@@ -584,6 +586,7 @@ public partial class MainWindow : Window
                                   !string.IsNullOrWhiteSpace(settings.JiraProjectKey);
             bool jiraVisible = settings.ShowJira && jiraConfigured;
             jira.Panel.Visibility = jiraVisible ? Visibility.Visible : Visibility.Collapsed;
+            jira.Panel.SetShowIcon(settings.ShowIcons);
             jira.Panel.SetTileWidth(settings.JiraWidth);
             if (jiraVisible) totalWidth += settings.JiraWidth;
         }
@@ -843,7 +846,7 @@ public partial class MainWindow : Window
             _popup.MouseLeave += (_, _) => HidePopup();
         }
         _popup.UpdateAndShow(lastUsage, client.LastError, client.CredentialPath,
-            Left + GetPanelLeftOffset(panel), Top, client.AccountKey);
+            Left + GetPanelLeftOffset(panel), Top, client.AccountKey, client.AccountService);
     }
 
     private void ShowPopupForToggl()

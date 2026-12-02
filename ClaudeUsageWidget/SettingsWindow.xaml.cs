@@ -27,6 +27,7 @@ public partial class SettingsWindow : Window
         ShowAntigravityCheck.IsChecked = settings.ShowAntigravity;
         ShowTogglCheck.IsChecked = settings.ShowToggl;
         ShowJiraCheck.IsChecked = settings.ShowJira;
+        ShowIconsCheck.IsChecked = settings.ShowIcons;
         ClaudeWidthBox.Text = settings.ClaudeWidth.ToString("0", System.Globalization.CultureInfo.InvariantCulture);
         CodexWidthBox.Text = settings.CodexWidth.ToString("0", System.Globalization.CultureInfo.InvariantCulture);
         AntigravityWidthBox.Text = settings.AntigravityWidth.ToString("0", System.Globalization.CultureInfo.InvariantCulture);
@@ -72,6 +73,8 @@ public partial class SettingsWindow : Window
         ShowTogglCheck.Unchecked += (_, _) => SaveVisibility();
         ShowJiraCheck.Checked += (_, _) => SaveVisibility();
         ShowJiraCheck.Unchecked += (_, _) => SaveVisibility();
+        ShowIconsCheck.Checked += (_, _) => SaveVisibility();
+        ShowIconsCheck.Unchecked += (_, _) => SaveVisibility();
         NotificationsCheck.Checked += (_, _) => SaveSettings();
         NotificationsCheck.Unchecked += (_, _) => SaveSettings();
         NotifyResetCheck.Checked += (_, _) => SaveSettings();
@@ -92,6 +95,7 @@ public partial class SettingsWindow : Window
         settings.ShowAntigravity = ShowAntigravityCheck.IsChecked == true;
         settings.ShowToggl = ShowTogglCheck.IsChecked == true;
         settings.ShowJira = ShowJiraCheck.IsChecked == true;
+        settings.ShowIcons = ShowIconsCheck.IsChecked == true;
         settings.ClaudeWidth = ParseWidthOrDefault(ClaudeWidthBox.Text, settings.ClaudeWidth);
         settings.CodexWidth = ParseWidthOrDefault(CodexWidthBox.Text, settings.CodexWidth);
         settings.AntigravityWidth = ParseWidthOrDefault(AntigravityWidthBox.Text, settings.AntigravityWidth);
@@ -104,7 +108,7 @@ public partial class SettingsWindow : Window
     private static double ParseWidthOrDefault(string raw, double fallback)
     {
         if (double.TryParse(raw.Trim(), System.Globalization.NumberStyles.Any,
-                System.Globalization.CultureInfo.InvariantCulture, out var w) && w >= 50 && w <= 600)
+                System.Globalization.CultureInfo.InvariantCulture, out var w) && w >= 24 && w <= 600)
             return w;
         return fallback;
     }

@@ -3,6 +3,7 @@ import "Format.js" as Format
 
 Item {
     id: root
+    property bool showIcon: true
     property string iconSource: ""
     property real tileWidth: 170
     property var bars: []
@@ -23,6 +24,7 @@ Item {
         Item {
             width: 24
             height: root.height
+            visible: root.showIcon
             Image {
                 width: 20
                 height: 20
@@ -33,14 +35,16 @@ Item {
             }
         }
 
-        Item { width: 4; height: root.height }
+        Item { width: 4; height: root.height; visible: root.showIcon }
+
+        Item { width: 2; height: root.height; visible: !root.showIcon }
 
         Column {
             id: barColumn
             readonly property int barCount: Math.max(1, root.bars.length)
             readonly property int gap: root.bars.length <= 2 ? 3 : root.bars.length <= 4 ? 2 : 1
             readonly property int barHeight: Math.max(barCount > 2 ? 4 : 7, Math.floor((Math.max(8, root.height - 8) - Math.max(0, barCount - 1) * gap) / barCount))
-            width: Math.max(0, root.width - 28)
+            width: Math.max(0, root.width - (root.showIcon ? 28 : 4))
             height: barCount * barHeight + Math.max(0, barCount - 1) * gap
             anchors.verticalCenter: parent.verticalCenter
             spacing: gap
