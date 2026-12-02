@@ -116,6 +116,7 @@ if ! dpkg-deb --field "$deb" Package >/dev/null 2>&1; then
 fi
 
 echo "Installing $(basename "$deb")..."
+old_plasma_pid="$(pgrep -u "$(id -u)" -x plasmashell | head -n 1 || true)"
 if command -v pkexec >/dev/null 2>&1; then
   pkexec dpkg -i "$deb"
 else
@@ -131,21 +132,29 @@ if command -v kbuildsycoca6 >/dev/null 2>&1; then
 fi
 
 restart_plasma_shell() {
-  # Plasma normally runs as a graphical-session process, not a systemd user
-  # service. Ask its D-Bus API to reload first, which recreates the plasmoid
-  # from the newly installed package without interrupting the update itself.
+  # Qt 6's QQmlTypeLoader retains compiled QML in the running plasmashell
+  # process across refreshCurrentShell, so restarting plasmashell is required
+  # to load newly installed plasmoid files.
+  local current_plasma_pid
+  current_plasma_pid="$(pgrep -u "$(id -u)" -x plasmashell | head -n 1 || true)"
+  if [ -n "$old_plasma_pid" ] && [ -n "$current_plasma_pid" ] && [ "$current_plasma_pid" != "$old_plasma_pid" ]; then
+    return
+  fi
+
+  if systemctl --user is-active --quiet plasma-plasmashell.service 2>/dev/null; then
+    systemctl --user restart plasma-plasmashell.service || true
+    return
+  elif command -v plasmashell >/dev/null 2>&1; then
+    nohup plasmashell --replace >/dev/null 2>&1 &
+    return
+  fi
+
   for qdbus in qdbus6 qdbus; do
     if command -v "$qdbus" >/dev/null 2>&1 &&
       "$qdbus" org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.refreshCurrentShell >/dev/null 2>&1; then
       return
     fi
   done
-
-  # Some distributions do expose Plasma as a user unit. Keep this as a
-  # fallback for sessions where the D-Bus service cannot be reached.
-  if systemctl --user list-unit-files plasma-plasmashell.service >/dev/null 2>&1; then
-    systemctl --user restart plasma-plasmashell.service || true
-  fi
 }
 
 restart_plasma_shell

@@ -47,6 +47,16 @@ if command -v loginctl >/dev/null 2>&1; then
       DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
         runuser -u "$user" -- kbuildsycoca6 --noincremental >/dev/null 2>&1 || true
     fi
+
+    touch /usr/share/plasma/plasmoids/"$PLASMOID_ID"/contents/ui/*.qml /usr/share/plasma/plasmoids/"$PLASMOID_ID"/contents/code/*.js >/dev/null 2>&1 || true
+
+    if XDG_RUNTIME_DIR="/run/user/$uid" \
+      DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
+      runuser -u "$user" -- systemctl --user is-active --quiet plasma-plasmashell.service 2>/dev/null; then
+      XDG_RUNTIME_DIR="/run/user/$uid" \
+      DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
+        runuser -u "$user" -- systemctl --user restart plasma-plasmashell.service >/dev/null 2>&1 || true
+    fi
   done
 fi
 

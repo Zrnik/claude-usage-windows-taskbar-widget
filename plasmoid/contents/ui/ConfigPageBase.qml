@@ -26,14 +26,46 @@ ScrollView {
         })
     }
 
-    function save(callback) {
-        if (!settings) {
+    function cloneSettings() {
+        return settings ? JSON.parse(JSON.stringify(settings)) : null
+    }
+
+    function applySavedSettings(data) {
+        if (data && root.daemonState)
+            root.daemonState = Object.assign({}, root.daemonState, { settings: data })
+    }
+
+    function updateSettings(mutator, callback) {
+        var next = cloneSettings()
+        if (!next) {
             if (callback)
                 callback(null, "Settings not loaded")
             return
         }
-        Api.saveSettings(settings, function(data, error) {
-            reload()
+        mutator(next)
+        root.daemonState = Object.assign({}, root.daemonState, { settings: next })
+        Api.saveSettings(next, function(data, error) {
+            if (data)
+                applySavedSettings(data)
+            else
+                reload()
+            if (callback)
+                callback(data, error)
+        })
+    }
+
+    function save(callback) {
+        var snapshot = cloneSettings()
+        if (!snapshot) {
+            if (callback)
+                callback(null, "Settings not loaded")
+            return
+        }
+        Api.saveSettings(snapshot, function(data, error) {
+            if (data)
+                applySavedSettings(data)
+            else
+                reload()
             if (callback)
                 callback(data, error)
         })

@@ -13,10 +13,124 @@ PlasmoidItem {
     property var activeTile: null
     property string activeKind: ""
     property int activeIndex: -1
+    property var settingsListener: null
     readonly property int fallbackPanelHeight: 36
-    readonly property bool togglVisible: root.daemonState && root.daemonState.settings && root.daemonState.settings.showToggl === true
-    readonly property bool jiraVisible: showJira()
-    readonly property int panelWidth: compactWidth()
+    readonly property bool togglVisible: !!(root.daemonState && root.daemonState.settings && root.daemonState.settings.showToggl === true)
+    readonly property bool jiraVisible: {
+        if (!root.daemonState || !root.daemonState.settings || !root.daemonState.settings.showJira)
+            return false
+        var s = root.daemonState.settings
+        return !!((s.jiraUrl && s.jiraEmail && s.jiraApiTokenConfigured && s.jiraProjectKey) ||
+            (root.daemonState.jira && root.daemonState.jira.usage))
+    }
+    readonly property var accountTilesModel: {
+        if (!root.daemonState || !root.daemonState.accounts || !root.daemonState.settings)
+            return [{
+                index: -1,
+                service: "claude",
+                width: 170,
+                bars: [{ value: 0, color: Style.green, centerText: "|" }],
+                errorText: ""
+            }]
+        var out = []
+        for (var i = 0; i < root.daemonState.accounts.length; i++) {
+            var account = root.daemonState.accounts[i]
+            if (account.service === "claude" && !root.daemonState.settings.showClaude)
+                continue
+            if (account.service === "codex" && !root.daemonState.settings.showCodex)
+                continue
+            if (account.service === "antigravity" && root.daemonState.settings.showAntigravity === false)
+                continue
+            var hidden = root.daemonState.settings.hiddenLimits || []
+            var visibleLimits = account.usage && account.usage.limits ? account.usage.limits.filter(function(l) {
+                return hidden.indexOf(l.label) < 0
+            }) : []
+            var bars = []
+            var showText = visibleLimits.length <= 4
+            if (visibleLimits.length === 0) {
+                bars = [{
+                    value: account.lastError ? 100 : 0,
+                    color: account.lastError ? Style.maroon : Style.green,
+                    centerText: account.lastError ? "Error" : (!account.usage ? "|" : "—")
+                }]
+            } else {
+                for (var j = 0; j < visibleLimits.length; j++) {
+                    bars.push({
+                        value: visibleLimits[j].utilization,
+                        color: Format.barColor(visibleLimits[j].utilization),
+                        leftText: showText ? Math.round(visibleLimits[j].utilization) + "%" : "",
+                        rightText: showText && Format.hasValidReset(visibleLimits[j].resetsAt) ? Format.resetTime(visibleLimits[j].resetsAt) : ""
+                    })
+                }
+            }
+            out.push({
+                index: i,
+                service: account.service,
+                width: account.service === "codex"
+                    ? (root.daemonState.settings.codexWidth || 170)
+                    : account.service === "antigravity"
+                        ? (root.daemonState.settings.antigravityWidth || 170)
+                        : (root.daemonState.settings.claudeWidth || 170),
+                bars: bars,
+                errorText: account.lastError || ""
+            })
+        }
+        if (out.length === 0 && !root.togglVisible && !root.jiraVisible) {
+            out.push({
+                index: -1,
+                service: "claude",
+                width: 170,
+                bars: [{ value: 0, color: Style.green, centerText: "Setup" }],
+                errorText: ""
+            })
+        }
+        return out
+    }
+    readonly property var togglBarsModel: {
+        var service = root.daemonState ? root.daemonState.toggl : null
+        var usage = service ? service.usage : null
+        if (!usage) {
+            var label = service && service.lastError
+                ? (service.lastError.toLowerCase().indexOf("rate limit") >= 0 ? "Rate limit" : "Toggl error")
+                : "Toggl"
+            return [{ value: service && service.lastError ? 100 : 0, color: service && service.lastError ? Style.maroon : Style.green, centerText: label }]
+        }
+
+        var earned = Number(usage.earnedCzk || 0)
+        var target = Number(usage.targetCzk || 0)
+        var monthlyPct = target > 0 ? Math.min(100, earned / target * 100) : 0
+        var dailyTarget = togglRequiredHoursPerDay(usage)
+        var today = togglTodayHours(usage)
+        var todayPct = dailyTarget > 0 ? Math.min(100, today / dailyTarget * 100) : 0
+        var incognito = root.daemonState && root.daemonState.settings && root.daemonState.settings.incognitoMode === true
+        return [
+            {
+                value: monthlyPct,
+                color: target > 0 && earned >= target ? Style.blue : Style.green,
+                leftText: Math.round(monthlyPct) + "%",
+                rightText: target > 0 ? Format.shortCzk(earned, incognito) + "/" + Format.shortCzk(target, incognito) : Format.shortCzk(earned, incognito)
+            },
+            {
+                value: todayPct,
+                color: today >= dailyTarget ? Style.blue : today >= dailyTarget * 0.5 ? Style.green : Style.orange,
+                leftText: today.toFixed(1).replace(".0", "") + "h",
+                rightText: "need " + dailyTarget.toFixed(1).replace(".0", "") + "h"
+            }
+        ]
+    }
+    readonly property int panelWidth: {
+        if (!root.daemonState || !root.daemonState.settings)
+            return 170
+        var total = 0
+        var tiles = root.accountTilesModel
+        for (var i = 0; i < tiles.length; i++)
+            total += Number(tiles[i].width || 0)
+        if (root.togglVisible)
+            total += Number(root.daemonState.settings.togglWidth || 170)
+        if (root.jiraVisible)
+            total += Number(root.daemonState.settings.jiraWidth || 170)
+        return Math.max(1, total)
+    }
 
     width: panelWidth
     implicitWidth: panelWidth
@@ -39,7 +153,7 @@ PlasmoidItem {
         PlasmaCore.Action {
             text: i18n("Refresh Toggl")
             icon.name: "view-refresh"
-            enabled: showToggl()
+            enabled: root.togglVisible
             onTriggered: Api.refresh("toggl", pollState)
         },
         PlasmaCore.Action {
@@ -69,7 +183,7 @@ PlasmoidItem {
             spacing: 0
 
             Repeater {
-                model: accountTiles()
+                model: root.accountTilesModel
                 delegate: ServiceTile {
                     tileWidth: modelData.width
                     iconSource: modelData.service === "codex"
@@ -95,7 +209,7 @@ PlasmoidItem {
                 visible: root.togglVisible
                 tileWidth: root.daemonState && root.daemonState.settings ? root.daemonState.settings.togglWidth : 170
                 iconSource: "../images/toggl-logo.png"
-                bars: togglBars()
+                bars: root.togglBarsModel
                 errorText: root.daemonState && root.daemonState.toggl && !root.daemonState.toggl.usage ? root.daemonState.toggl.lastError || "" : ""
                 onHovered: function(tile) {
                     root.activeTile = tile
@@ -142,7 +256,21 @@ PlasmoidItem {
         onTriggered: pollState()
     }
 
-    Component.onCompleted: pollState()
+    Component.onCompleted: {
+        settingsListener = function(savedSettings) {
+            if (savedSettings && root.daemonState) {
+                root.daemonState = Object.assign({}, root.daemonState, { settings: savedSettings })
+            }
+            pollState()
+        }
+        Api.addSettingsListener(settingsListener)
+        pollState()
+    }
+
+    Component.onDestruction: {
+        if (settingsListener)
+            Api.removeSettingsListener(settingsListener)
+    }
 
     Notification {
         id: updateNotification
@@ -187,11 +315,12 @@ PlasmoidItem {
     function toggleIncognito() {
         if (!root.daemonState || !root.daemonState.settings)
             return
-        var settings = root.daemonState.settings
-        settings.incognitoMode = !settings.incognitoMode
-        Api.saveSettings(settings, function(data, error) {
-            if (data)
-                root.daemonState.settings = data
+        var next = JSON.parse(JSON.stringify(root.daemonState.settings))
+        next.incognitoMode = !next.incognitoMode
+        root.daemonState = Object.assign({}, root.daemonState, { settings: next })
+        Api.saveSettings(next, function(data, error) {
+            if (data && root.daemonState)
+                root.daemonState = Object.assign({}, root.daemonState, { settings: data })
             pollState()
         })
     }
@@ -208,103 +337,6 @@ PlasmoidItem {
             updateNotification.text = i18n("Aktualizace byla spuštěna. Pokud je potřeba, potvrď oprávnění.")
             updateNotification.sendEvent()
         })
-    }
-
-    function accountTiles() {
-        if (!root.daemonState || !root.daemonState.accounts || !root.daemonState.settings)
-            return [{
-                index: -1,
-                service: "claude",
-                width: 170,
-                bars: [{ value: 0, color: Style.green, centerText: "|" }],
-                errorText: ""
-            }]
-        var out = []
-        for (var i = 0; i < root.daemonState.accounts.length; i++) {
-            var account = root.daemonState.accounts[i]
-            if (account.service === "claude" && !root.daemonState.settings.showClaude)
-                continue
-            if (account.service === "codex" && !root.daemonState.settings.showCodex)
-                continue
-            if (account.service === "antigravity" && root.daemonState.settings.showAntigravity === false)
-                continue
-            var hidden = root.daemonState.settings.hiddenLimits || []
-            var visibleLimits = account.usage && account.usage.limits ? account.usage.limits.filter(function(l) {
-                return hidden.indexOf(l.label) < 0
-            }) : []
-            var bars = []
-            var showText = visibleLimits.length <= 4
-            if (visibleLimits.length === 0) {
-                bars = [{
-                    value: account.lastError ? 100 : 0,
-                    color: account.lastError ? Style.maroon : Style.green,
-                    centerText: account.lastError ? "Error" : (!account.usage ? "|" : "—")
-                }]
-            } else {
-                for (var j = 0; j < visibleLimits.length; j++) {
-                    bars.push({
-                        value: visibleLimits[j].utilization,
-                        color: Format.barColor(visibleLimits[j].utilization),
-                        leftText: showText ? Math.round(visibleLimits[j].utilization) + "%" : "",
-                        rightText: showText && Format.hasValidReset(visibleLimits[j].resetsAt) ? Format.resetTime(visibleLimits[j].resetsAt) : ""
-                    })
-                }
-            }
-            out.push({
-                index: i,
-                service: account.service,
-                width: account.service === "codex"
-                    ? root.daemonState.settings.codexWidth
-                    : account.service === "antigravity"
-                        ? (root.daemonState.settings.antigravityWidth || 170)
-                        : root.daemonState.settings.claudeWidth,
-                bars: bars,
-                errorText: account.lastError || ""
-            })
-        }
-        if (out.length === 0 && !root.togglVisible && !root.jiraVisible) {
-            out.push({
-                index: -1,
-                service: "claude",
-                width: 170,
-                bars: [{ value: 0, color: Style.green, centerText: "Setup" }],
-                errorText: ""
-            })
-        }
-        return out
-    }
-
-    function togglBars() {
-        var service = root.daemonState ? root.daemonState.toggl : null
-        var usage = service ? service.usage : null
-        if (!usage) {
-            var label = service && service.lastError
-                ? (service.lastError.toLowerCase().indexOf("rate limit") >= 0 ? "Rate limit" : "Toggl error")
-                : "Toggl"
-            return [{ value: service && service.lastError ? 100 : 0, color: service && service.lastError ? Style.maroon : Style.green, centerText: label }]
-        }
-
-        var earned = Number(usage.earnedCzk || 0)
-        var target = Number(usage.targetCzk || 0)
-        var monthlyPct = target > 0 ? Math.min(100, earned / target * 100) : 0
-        var dailyTarget = togglRequiredHoursPerDay(usage)
-        var today = togglTodayHours(usage)
-        var todayPct = dailyTarget > 0 ? Math.min(100, today / dailyTarget * 100) : 0
-        var incognito = root.daemonState && root.daemonState.settings && root.daemonState.settings.incognitoMode === true
-        return [
-            {
-                value: monthlyPct,
-                color: target > 0 && earned >= target ? Style.blue : Style.green,
-                leftText: Math.round(monthlyPct) + "%",
-                rightText: target > 0 ? Format.shortCzk(earned, incognito) + "/" + Format.shortCzk(target, incognito) : Format.shortCzk(earned, incognito)
-            },
-            {
-                value: todayPct,
-                color: today >= dailyTarget ? Style.blue : today >= dailyTarget * 0.5 ? Style.green : Style.orange,
-                leftText: today.toFixed(1).replace(".0", "") + "h",
-                rightText: "need " + dailyTarget.toFixed(1).replace(".0", "") + "h"
-            }
-        ]
     }
 
     function togglTodayHours(usage) {
@@ -336,31 +368,5 @@ PlasmoidItem {
                 remainingDays++
         }
         return impliedRate > 0 && remainingDays > 0 ? remaining / (impliedRate * remainingDays) : 8
-    }
-
-    function compactWidth() {
-        if (!root.daemonState || !root.daemonState.settings)
-            return 170
-        var total = 0
-        var tiles = accountTiles()
-        for (var i = 0; i < tiles.length; i++)
-            total += Number(tiles[i].width || 0)
-        if (root.togglVisible)
-            total += Number(root.daemonState.settings.togglWidth || 170)
-        if (root.jiraVisible)
-            total += Number(root.daemonState.settings.jiraWidth || 170)
-        return Math.max(1, total)
-    }
-
-    function showToggl() {
-        return root.togglVisible
-    }
-
-    function showJira() {
-        if (!root.daemonState || !root.daemonState.settings || !root.daemonState.settings.showJira)
-            return false
-        var s = root.daemonState.settings
-        return (s.jiraUrl && s.jiraEmail && s.jiraApiTokenConfigured && s.jiraProjectKey) ||
-            (root.daemonState.jira && root.daemonState.jira.usage)
     }
 }
