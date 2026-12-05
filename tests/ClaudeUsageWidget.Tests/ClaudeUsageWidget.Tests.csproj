@@ -16,6 +16,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\..\ClaudeUsageWidget\MobileTogglProjection.cs" Link="MobileTogglProjection.cs" />
     <ProjectReference Include="..\..\src\ClaudeUsageWidget.Core\ClaudeUsageWidget.Core.csproj" />
     <ProjectReference Include="..\..\src\ClaudeUsageWidget.Mobile\ClaudeUsageWidget.Mobile.csproj" />
   </ItemGroup>

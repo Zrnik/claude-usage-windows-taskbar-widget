@@ -1,5 +1,5 @@
 <resources>
-    <dimen name="widget_inset">2dp</dimen>
+    <dimen name="widget_inset">11dp</dimen>
     <dimen name="widget_overflow_width">24dp</dimen>
 
     <style name="WidgetBarFill" parent="@android:style/Widget.ProgressBar.Horizontal">

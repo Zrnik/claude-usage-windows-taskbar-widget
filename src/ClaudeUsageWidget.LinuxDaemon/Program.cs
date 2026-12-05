@@ -338,7 +338,10 @@ internal sealed class DaemonRuntime : IMobileUsageSource
             ? Pace.CountWorkingDays(todayStart, usage.MonthResetsAt.AddDays(-1))
             : 0;
         var dailyTargetHours = Pace.RequiredTogglHoursPerDay(usage, remainingWorkdays) ?? 8.0;
-        return new MobileTogglUsage(usage.EarnedCzk, usage.TargetCzk, monthStart, days, todayHours, dailyTargetHours);
+        return new MobileTogglUsage(usage.EarnedCzk, usage.TargetCzk, monthStart, days, todayHours, dailyTargetHours)
+        {
+            Details = MobileTogglProjection.GetDetails(usage, now)
+        };
     }
 
     private static bool IsCurrentTogglMonth(TogglUsageData usage)

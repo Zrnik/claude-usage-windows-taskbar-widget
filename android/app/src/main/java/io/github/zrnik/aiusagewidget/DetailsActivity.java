@@ -33,6 +33,7 @@ import java.util.Currency;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.DoubleFunction;
+import java.util.function.DoubleUnaryOperator;
 
 public final class DetailsActivity extends Activity {
     static final String EXTRA_ACCOUNT_ID = "account_id";
@@ -41,6 +42,10 @@ public final class DetailsActivity extends Activity {
     private static final Instant EARLIEST_RESET = Instant.EPOCH.plus(1, ChronoUnit.DAYS);
     private static final int SHORT_DATE = DateUtils.FORMAT_SHOW_DATE | DateUtils.FORMAT_ABBREV_MONTH
             | DateUtils.FORMAT_NO_YEAR;
+    private static final int PACE_GREEN = 0xff81c784;
+    private static final int PACE_ORANGE = 0xffffb74d;
+    private static final int PACE_RED = 0xffff8a80;
+    private static final int PACE_BLUE = 0xff81d4fa;
 
     private WidgetPreferences preferences;
     private WidgetSettings widgetSettings;
@@ -282,28 +287,106 @@ public final class DetailsActivity extends Activity {
 
     private void addToggl(UsageData.Toggl toggl, Instant updatedAt) {
         addHeading(body, getString(R.string.toggl_track), 19, 14);
-        if (preferences.hideEarnings()) {
-            addText(R.string.toggl_earnings_hidden);
-            return;
-        }
-
+        boolean hideEarnings = preferences.hideEarnings();
         NumberFormat currency = NumberFormat.getCurrencyInstance();
         currency.setCurrency(Currency.getInstance("CZK"));
         currency.setMinimumFractionDigits(0);
         currency.setMaximumFractionDigits(0);
-        String earned = currency.format(toggl.earnedCzk());
-        addText(getString(R.string.toggl_earned, earned));
-        String target = currency.format(toggl.targetCzk());
+        String mask = getString(R.string.toggl_amount_hidden);
+        DoubleFunction<String> amount = hideEarnings ? ignored -> mask : currency::format;
+        String earned = amount.apply(toggl.earnedCzk());
+        if (!hideEarnings) {
+            addText(getString(R.string.toggl_earned, earned));
+        }
         if (toggl.targetCzk() > 0) {
             double progress = toggl.earnedCzk() / toggl.targetCzk() * 100;
-            addText(getString(R.string.toggl_target_progress, target, percent(Math.max(0, Math.min(100, progress)))));
+            String progressText = percent(Math.max(0, Math.min(100, progress)));
+            addText(hideEarnings
+                    ? getString(R.string.toggl_progress_hidden, mask, progressText)
+                    : getString(R.string.toggl_target_progress, amount.apply(toggl.targetCzk()), progressText));
             addProgress(progress);
         } else {
             addText(R.string.toggl_no_target);
         }
 
-        addText(R.string.toggl_month_history);
-        if (toggl.monthStart() == null || toggl.dailyBreakdown().isEmpty()) {
+        addTogglDetails(toggl, amount);
+        addTogglChart(toggl, updatedAt, hideEarnings, amount);
+    }
+
+    private void addTogglDetails(UsageData.Toggl toggl, DoubleFunction<String> amount) {
+        NumberFormat number = NumberFormat.getNumberInstance();
+        number.setMaximumFractionDigits(1);
+        if (toggl.todayHours() != null) {
+            addText(getString(R.string.toggl_today_hours, number.format(toggl.todayHours())));
+        }
+        UsageData.TogglDetails details = toggl.details();
+        boolean targetReached = toggl.targetCzk() > 0 && toggl.earnedCzk() >= toggl.targetCzk();
+        if (details == null) {
+            if (targetReached) {
+                addText(getString(R.string.toggl_target_reached)).setTextColor(PACE_BLUE);
+            } else if (toggl.dailyTargetHours() != null && toggl.dailyTargetHours() > 0) {
+                String need = getString(R.string.toggl_need_workdays, number.format(toggl.dailyTargetHours()));
+                addText(need).setTextColor(togglPaceColor(toggl.dailyTargetHours()));
+            }
+            return;
+        }
+
+        if (details.expectedCzk() != null) {
+            addText(getString(R.string.toggl_plan, amount.apply(toggl.earnedCzk()), amount.apply(details.expectedCzk())));
+            double delta = toggl.earnedCzk() - details.expectedCzk();
+            if (details.deltaDays() != null && Double.isFinite(delta)) {
+                String days = (details.deltaDays() >= 0 ? "+" : "") + number.format(details.deltaDays());
+                int color = details.deltaDays() >= 0 ? PACE_GREEN : details.deltaDays() > -1 ? PACE_ORANGE : PACE_RED;
+                addText(getString(R.string.toggl_delta, amount.apply(delta), days)).setTextColor(color);
+            }
+        }
+
+        if (details.remainingWorkdays() != null) {
+            int days = details.remainingWorkdays();
+            double dailyAmount = days > 0 ? Math.max(0, toggl.targetCzk() - toggl.earnedCzk()) / days : 0;
+            String remaining = getResources().getQuantityString(R.plurals.toggl_remaining_workdays, days, days);
+            addText(days > 0 && toggl.targetCzk() > 0 && Double.isFinite(dailyAmount)
+                    ? getString(R.string.toggl_remaining_daily_amount, remaining, amount.apply(dailyAmount))
+                    : remaining);
+        }
+        if (targetReached) {
+            addText(getString(R.string.toggl_target_reached)).setTextColor(PACE_BLUE);
+        } else {
+            if (details.requiredWorkdayHours() != null && details.requiredWorkdayHours() > 0) {
+                double hours = details.requiredWorkdayHours();
+                addText(getString(R.string.toggl_need_workdays, number.format(hours))).setTextColor(togglPaceColor(hours));
+            }
+            if (details.requiredCalendarHours() != null && details.requiredCalendarHours() > 0
+                    && details.remainingCalendarDays() != null) {
+                int days = details.remainingCalendarDays();
+                double hours = details.requiredCalendarHours();
+                addText(getResources().getQuantityString(R.plurals.toggl_need_calendar_days,
+                        days, number.format(hours), days)).setTextColor(togglPaceColor(hours));
+            }
+        }
+        if (!details.projects().isEmpty()) {
+            addHeading(body, getString(R.string.toggl_projects), 16, 10);
+            for (UsageData.TogglProject project : details.projects()) {
+                String name = project.clientName().isEmpty()
+                        ? project.name() : getString(R.string.toggl_project_client, project.clientName(), project.name());
+                addText(getString(R.string.toggl_project_hours, name, number.format(project.hours())));
+            }
+        }
+    }
+
+    private static int togglPaceColor(double hours) {
+        return hours <= 8 ? PACE_GREEN : hours <= 10 ? PACE_ORANGE : PACE_RED;
+    }
+
+    private void addTogglChart(UsageData.Toggl toggl, Instant updatedAt, boolean hideEarnings,
+                               DoubleFunction<String> amount) {
+        addHeading(body, getString(hideEarnings ? R.string.toggl_month_progress : R.string.toggl_month_history),
+                16, 10);
+        double targetCzk = toggl.targetCzk();
+        DoubleUnaryOperator chartValue = hideEarnings ? value -> value / targetCzk * 100 : value -> value;
+        double earned = chartValue.applyAsDouble(toggl.earnedCzk());
+        if (toggl.monthStart() == null || toggl.dailyBreakdown().isEmpty()
+                || (hideEarnings && targetCzk <= 0) || !Double.isFinite(earned)) {
             addText(R.string.history_unavailable);
             return;
         }
@@ -319,27 +402,37 @@ public final class DetailsActivity extends Activity {
         List<UsageChart.Point> points = new ArrayList<>();
         points.add(new UsageChart.Point(0, 0));
         double cumulative = 0;
-        double min = Math.min(0, toggl.earnedCzk());
-        double max = Math.max(1, Math.max(toggl.targetCzk(), toggl.earnedCzk()));
+        double previousValue = 0;
+        double target = hideEarnings ? 100 : targetCzk;
+        double min = Math.min(0, earned);
+        double max = Math.max(1, Math.max(target, earned));
         for (UsageData.DayEarnings day : toggl.dailyBreakdown()) {
             long offset = ChronoUnit.DAYS.between(start, day.date());
             if (offset > updatedDay) {
                 break;
             }
-            if (!Double.isFinite(cumulative + day.earnedCzk())) {
+            double total = cumulative + day.earnedCzk();
+            double value = chartValue.applyAsDouble(total);
+            if (!Double.isFinite(value)) {
                 continue;
             }
-            points.add(new UsageChart.Point(offset / (double) totalDays, cumulative));
-            cumulative += day.earnedCzk();
-            min = Math.min(min, cumulative);
-            max = Math.max(max, cumulative);
-            points.add(new UsageChart.Point(Math.min(updatedDay, offset + 1) / totalDays, cumulative));
+            points.add(new UsageChart.Point(offset / (double) totalDays, previousValue));
+            cumulative = total;
+            previousValue = value;
+            min = Math.min(min, value);
+            max = Math.max(max, value);
+            points.add(new UsageChart.Point(Math.min(updatedDay, offset + 1) / totalDays, value));
         }
-        points.add(new UsageChart.Point(updatedDay / totalDays, toggl.earnedCzk()));
-        String description = toggl.targetCzk() > 0
-                ? getString(R.string.toggl_history_goal_description, earned, target)
-                : getString(R.string.toggl_history_description, earned);
-        addChart(points, min, max, toggl.targetCzk(), false, currency::format,
+        points.add(new UsageChart.Point(updatedDay / totalDays, earned));
+        String description;
+        if (hideEarnings) {
+            description = getString(R.string.toggl_progress_history_description, percent(earned));
+        } else if (target > 0) {
+            description = getString(R.string.toggl_history_goal_description, amount.apply(earned), amount.apply(target));
+        } else {
+            description = getString(R.string.toggl_history_description, amount.apply(earned));
+        }
+        addChart(points, min, max, target, false, hideEarnings ? this::percent : amount,
                 shortDate(start.atStartOfDay(zone).toInstant()), shortDate(end.atStartOfDay(zone).toInstant()),
                 description);
     }
@@ -418,10 +511,11 @@ public final class DetailsActivity extends Activity {
         addText(getString(resourceId));
     }
 
-    private void addText(String value) {
+    private TextView addText(String value) {
         TextView text = new TextView(this);
         text.setText(value);
         body.addView(text);
+        return text;
     }
 
     private int dp(int value) {

@@ -96,6 +96,10 @@ public final class MainActivity extends Activity {
         refreshButton.setText(R.string.refresh);
         refreshButton.setOnClickListener(view -> requestRefresh());
         content.addView(refreshButton);
+        Button details = new Button(this);
+        details.setText(R.string.details_title);
+        details.setOnClickListener(view -> startActivity(new Intent(this, DetailsActivity.class)));
+        content.addView(details);
         status = new TextView(this);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         content.addView(status);

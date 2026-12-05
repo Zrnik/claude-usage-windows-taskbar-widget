@@ -76,13 +76,33 @@
     <string name="connection_token_error">Enter the 64-character read-only token</string>
     <string name="display_heading">Widget display</string>
     <string name="hide_earnings">Hide earnings</string>
-    <string name="hide_earnings_help">Hide Toggl currency amounts and the earnings chart. The widget can still show monthly progress as a percentage and today\'s hours.</string>
+    <string name="hide_earnings_help">Hide Toggl currency amounts. The monthly chart shows progress as a percentage, and hours remain visible.</string>
     <string name="toggl_track">Toggl Track</string>
-    <string name="toggl_earnings_hidden">Earnings hidden</string>
+    <string name="toggl_amount_hidden">••• Kč</string>
     <string name="toggl_earned">Earned %1$s</string>
     <string name="toggl_no_target">No target set</string>
     <string name="toggl_target_progress">Target %1$s · %2$s reached</string>
+    <string name="toggl_progress_hidden">%1$s / %1$s (%2$s)</string>
+    <string name="toggl_today_hours">Today: %1$s h</string>
+    <string name="toggl_plan">Plan: %1$s / %2$s expected</string>
+    <string name="toggl_delta">Delta: %1$s (%2$s d)</string>
+    <plurals name="toggl_remaining_workdays">
+        <item quantity="one">Remaining: %1$d workday</item>
+        <item quantity="other">Remaining: %1$d workdays</item>
+    </plurals>
+    <string name="toggl_remaining_daily_amount">%1$s · %2$s/day</string>
+    <string name="toggl_need_workdays">Need: %1$s h/day (Mon–Fri)</string>
+    <plurals name="toggl_need_calendar_days">
+        <item quantity="one">Need: %1$s h/day (incl. weekends, %2$d day)</item>
+        <item quantity="other">Need: %1$s h/day (incl. weekends, %2$d days)</item>
+    </plurals>
+    <string name="toggl_target_reached">Target reached</string>
+    <string name="toggl_projects">Projects</string>
+    <string name="toggl_project_client">%1$s / %2$s</string>
+    <string name="toggl_project_hours">%1$s · %2$s h</string>
+    <string name="toggl_month_progress">Month progress</string>
     <string name="toggl_month_history">Monthly earnings</string>
+    <string name="toggl_progress_history_description">Cumulative progress this month, %1$s of target. Dashed lines show the target and the pace needed to reach it.</string>
     <string name="toggl_history_description">Cumulative earnings this month, %1$s earned.</string>
     <string name="toggl_history_goal_description">Cumulative earnings this month, %1$s earned toward a target of %2$s. Dashed lines show the target and the pace needed to reach it.</string>
     <string name="services_heading">Default services</string>
