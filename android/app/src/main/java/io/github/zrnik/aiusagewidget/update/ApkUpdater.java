@@ -20,9 +20,11 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
 import android.util.Log;
+import android.view.View;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -52,10 +54,12 @@ public final class ApkUpdater {
     private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final AtomicInteger installSession = new AtomicInteger(-1);
+    private static volatile UpdateStatus updateStatus = new UpdateStatus(0, false, null);
     private static WeakReference<Activity> foreground = new WeakReference<>(null);
     private static long promptedVersion;
 
     private enum Trigger { MANUAL, FOREGROUND, BACKGROUND }
+    private record UpdateStatus(int message, boolean busy, Integer percent) {}
 
     private ApkUpdater() {}
 
@@ -65,8 +69,8 @@ public final class ApkUpdater {
         version.setText(activity.getString(R.string.installed_version, BuildConfig.VERSION_NAME));
         layout.addView(version);
 
-        Button check = new Button(activity);
         if (!releaseBuild(app)) {
+            Button check = new Button(activity);
             check.setText(R.string.update_release_build_required);
             check.setEnabled(false);
             layout.addView(check);
@@ -83,22 +87,16 @@ public final class ApkUpdater {
         });
         layout.addView(automatic);
 
-        check.setText(R.string.update_check);
-        check.setOnClickListener(view -> {
-            check.setEnabled(false);
-            toast(activity, "Checking for updates…");
-            EXECUTOR.submit(() -> {
-                check(app, Trigger.MANUAL);
-                MAIN.post(() -> check.setEnabled(true));
-            });
-        });
-        layout.addView(check);
+        View controls = activity.getLayoutInflater().inflate(R.layout.apk_update_controls, layout, false);
+        controls.findViewById(R.id.update_check_button).setOnClickListener(view -> requestManualCheck(app));
+        layout.addView(controls);
     }
 
     public static void onAppStart(Activity activity) {
         foreground = new WeakReference<>(activity);
         Context app = activity.getApplicationContext();
         if (!releaseBuild(app)) return;
+        renderStatus(activity);
         schedule(app);
         if (automatic(app)) EXECUTOR.submit(() -> check(app, Trigger.FOREGROUND));
     }
@@ -135,10 +133,18 @@ public final class ApkUpdater {
         });
     }
 
+    private static void requestManualCheck(Context context) {
+        if (updateStatus.busy() || installSession.get() != -1) return;
+        showStatus(R.string.update_checking, true);
+        EXECUTOR.submit(() -> check(context, Trigger.MANUAL));
+    }
+
     private static void check(Context context, Trigger trigger) {
         boolean manual = trigger == Trigger.MANUAL;
         SharedPreferences settings = preferences(context);
-        if (!releaseBuild(context) || !manual && !automatic(context)) return;
+        if (!releaseBuild(context) || installSession.get() != -1 || !manual && !automatic(context)) return;
+        boolean showingProgress = manual;
+        if (manual) showStatus(R.string.update_checking, true);
         try {
             PackageManager packages = context.getPackageManager();
             PackageInfo installed = packages.getPackageInfo(context.getPackageName(), signatureFlags());
@@ -156,8 +162,12 @@ public final class ApkUpdater {
                     if (latest != null && latest.versionCode > versionCode(installed)
                             && latest.versionCode > stagedVersion) {
                         File temporary = new File(context.getFilesDir(), "update-part.apk");
+                        showingProgress = true;
+                        showStatus(R.string.update_downloading, true);
                         try {
-                            latest.download(temporary);
+                            latest.download(temporary, percent -> publishStatus(
+                                    new UpdateStatus(R.string.update_download_progress, true, percent)));
+                            showStatus(R.string.update_verifying, true);
                             if (verifiedVersion(packages, installed, temporary) != latest.versionCode) {
                                 throw new IOException("APK package, version or signer differs from expected");
                             }
@@ -174,11 +184,14 @@ public final class ApkUpdater {
                 }
             }
 
-            if (Thread.currentThread().isInterrupted() || !manual && !automatic(context)) return;
+            if (Thread.currentThread().isInterrupted() || !manual && !automatic(context)) {
+                if (showingProgress) showStatus(R.string.update_downloaded, false);
+                return;
+            }
             if (stagedVersion == 0) {
                 if (manual) {
-                    report(context.getString(androidReleaseAvailable
-                            ? R.string.update_current : R.string.update_no_android_release));
+                    showStatus(androidReleaseAvailable ? R.string.update_current : R.string.update_no_android_release,
+                            false);
                 }
                 return;
             }
@@ -186,14 +199,17 @@ public final class ApkUpdater {
             boolean installsAllowed = packages.canRequestPackageInstalls();
             boolean silent = !manual && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
                     && settings.getLong(CONFIRMATION_REQUIRED, 0) != stagedVersion;
+            showingProgress = true;
             if (installsAllowed && (manual || silent)) {
+                showStatus(R.string.update_installing, true);
                 install(context, apk, stagedVersion, !manual);
             } else {
+                showStatus(R.string.update_downloaded, false);
                 prompt(context, stagedVersion, manual);
             }
         } catch (Exception error) {
             Log.w(TAG, "APK update failed", error);
-            if (manual) report("Couldn’t update the app. Try again later.");
+            if (showingProgress) showStatus(R.string.update_failed, false);
         }
     }
 
@@ -211,7 +227,7 @@ public final class ApkUpdater {
                     .setMessage(message)
                     .setPositiveButton(allowed ? "Install" : "Open settings", (dialog, button) -> {
                         if (allowed) {
-                            EXECUTOR.submit(() -> check(context, Trigger.MANUAL));
+                            requestManualCheck(context);
                         } else {
                             Intent permission = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                                     Uri.fromParts("package", context.getPackageName(), null));
@@ -302,11 +318,14 @@ public final class ApkUpdater {
 
     static void installResult(Context context, int session, long version, boolean automatic, int status,
                               Intent confirmation, String reason) {
+        int activeSession = installSession.get();
+        if (activeSession != -1 && activeSession != session) return;
         Activity activity = foreground.get();
         if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
             if (confirmation != null && activity != null && !activity.isFinishing() && !activity.isDestroyed()
                     && (!automatic || automatic(context))) {
                 try {
+                    showStatus(R.string.update_confirm_install, false);
                     activity.startActivity(confirmation);
                     return;
                 } catch (RuntimeException error) {
@@ -320,6 +339,7 @@ public final class ApkUpdater {
             } catch (RuntimeException error) {
                 Log.w(TAG, "Unable to abandon unconfirmed install session", error);
             }
+            showStatus(R.string.update_downloaded, false);
             return;
         }
 
@@ -327,9 +347,10 @@ public final class ApkUpdater {
         if (status != PackageInstaller.STATUS_SUCCESS) {
             if (automatic) preferences(context).edit().putLong(CONFIRMATION_REQUIRED, version).apply();
             Log.i(TAG, "Install finished with status " + status + ": " + reason);
-            if (!automatic && status != PackageInstaller.STATUS_FAILURE_ABORTED) {
-                report("Android could not install the update.");
-            }
+            showStatus(status == PackageInstaller.STATUS_FAILURE_ABORTED
+                    ? R.string.update_canceled : R.string.update_install_failed, false);
+        } else {
+            showStatus(R.string.update_installed, false);
         }
     }
 
@@ -345,11 +366,38 @@ public final class ApkUpdater {
         return context.getSharedPreferences("apk_updates", Context.MODE_PRIVATE);
     }
 
-    private static void report(String message) {
+    private static void showStatus(int message, boolean busy) {
+        publishStatus(new UpdateStatus(message, busy, null));
+    }
+
+    private static void publishStatus(UpdateStatus status) {
+        updateStatus = status;
         MAIN.post(() -> {
             Activity activity = foreground.get();
-            if (activity != null) toast(activity, message);
+            if (activity != null) renderStatus(activity);
         });
+    }
+
+    private static void renderStatus(Activity activity) {
+        Button check = activity.findViewById(R.id.update_check_button);
+        if (check == null) return;
+
+        UpdateStatus status = updateStatus;
+        TextView message = activity.findViewById(R.id.update_status);
+        ProgressBar progress = activity.findViewById(R.id.update_progress);
+        boolean determinate = status.percent() != null;
+        check.setEnabled(!status.busy() && installSession.get() == -1);
+        progress.setVisibility(status.busy() ? View.VISIBLE : View.GONE);
+        progress.setIndeterminate(!determinate);
+        if (determinate) progress.setProgress(status.percent());
+        message.setVisibility(status.message() == 0 ? View.GONE : View.VISIBLE);
+        message.setAccessibilityLiveRegion(determinate
+                ? View.ACCESSIBILITY_LIVE_REGION_NONE : View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        if (status.message() != 0) {
+            String text = determinate ? activity.getString(status.message(), status.percent())
+                    : activity.getString(status.message());
+            if (!text.contentEquals(message.getText())) message.setText(text);
+        }
     }
 
     private static void toast(Activity activity, String message) {
