@@ -2,10 +2,11 @@
 
 The widget displays Claude, Codex, and Antigravity usage from the running
 Windows widget or Linux daemon, plus month-to-date Toggl Track earnings
-when available. It saves display preferences on the phone. **Hide earnings** is on by default and
-hides the amount earned, monthly target, and earnings chart. The
-home-screen widget still shows the monthly progress percentage and daily
-hours. AI limits and reset times stay visible.
+when available. It saves display preferences on the phone. **Hide
+earnings** is on by default and masks earnings, targets, and rates. The
+home-screen widget still shows monthly progress as a percentage and
+daily hours. The Toggl detail shows the workday and weekend pace,
+project hours, and month progress on a percentage scale.
 
 ## Pair a phone
 
@@ -85,6 +86,7 @@ Earlier Android versions use equal-width columns.
 
 Tap the widget once to refresh its data. Tap three times within one second
 to open the usage charts. Triple-tapping a limit scrolls to its chart.
+You can also open **Usage details** from the app.
 The app requests background refreshes every 15 minutes. Android may defer them
 under its battery policies. When the host goes offline, the widget and
 detail screen show the last fetched data and the refresh warning.

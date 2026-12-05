@@ -92,7 +92,10 @@ internal sealed class WindowsMobileUsageSource(Action devicePaired) : IMobileUsa
         var remainingWorkdays = Pace.WorkingDaysRemainingFractional(now, usage.MonthResetsAt);
         var requiredHours = Pace.RequiredTogglHoursPerDay(usage, remainingWorkdays);
         var dailyTargetHours = requiredHours is > 0 ? requiredHours.Value : 8.0;
-        return new MobileTogglUsage(usage.EarnedCzk, usage.TargetCzk, monthStart, days, todayHours, dailyTargetHours);
+        return new MobileTogglUsage(usage.EarnedCzk, usage.TargetCzk, monthStart, days, todayHours, dailyTargetHours)
+        {
+            Details = MobileTogglProjection.GetDetails(usage, now)
+        };
     }
 
     private static bool IsCurrentMonth(DateTimeOffset monthStart)

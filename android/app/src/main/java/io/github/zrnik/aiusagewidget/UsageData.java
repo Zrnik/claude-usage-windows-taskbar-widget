@@ -46,8 +46,12 @@ final class UsageData {
     record Sample(Instant timestamp, Map<String, Double> limits) {}
     record Account(String id, Service service, boolean hasError, List<Limit> limits, List<Sample> history) {}
     record DayEarnings(LocalDate date, double earnedCzk) {}
+    record TogglProject(String name, String clientName, double hours) {}
+    record TogglDetails(Integer remainingWorkdays, Integer remainingCalendarDays, Double expectedCzk,
+                        Double deltaDays, Double requiredWorkdayHours, Double requiredCalendarHours,
+                        List<TogglProject> projects) {}
     record Toggl(double earnedCzk, double targetCzk, LocalDate monthStart, List<DayEarnings> dailyBreakdown,
-                 Double todayHours, Double dailyTargetHours) {}
+                 Double todayHours, Double dailyTargetHours, TogglDetails details) {}
     record Snapshot(List<Account> accounts, Toggl toggl) {}
 
     static Snapshot parse(String json, boolean includeHistory) throws JSONException {
@@ -158,15 +162,52 @@ final class UsageData {
             daily.sort(Comparator.comparing(DayEarnings::date));
         }
         return new Toggl(earnedCzk, targetCzk, monthStart, Collections.unmodifiableList(daily),
-                parseHours(toggl, "todayHours"), parseHours(toggl, "dailyTargetHours"));
+                parseHours(toggl, "todayHours"), parseHours(toggl, "dailyTargetHours"),
+                includeHistory ? parseTogglDetails(toggl.optJSONObject("details")) : null);
     }
 
-    private static Double parseHours(JSONObject toggl, String field) {
-        if (!(toggl.opt(field) instanceof Number number)) {
+    private static TogglDetails parseTogglDetails(JSONObject details) {
+        if (details == null) {
             return null;
         }
-        double hours = number.doubleValue();
-        return Double.isFinite(hours) && hours >= 0 ? hours : null;
+        List<TogglProject> projects = new ArrayList<>();
+        JSONArray entries = details.optJSONArray("projects");
+        if (entries != null) {
+            for (int i = 0; i < entries.length(); i++) {
+                JSONObject entry = entries.optJSONObject(i);
+                if (entry == null || !(entry.opt("name") instanceof String name) || name.trim().isEmpty()) {
+                    continue;
+                }
+                Double hours = parseHours(entry, "hours");
+                if (hours != null) {
+                    String clientName = entry.opt("clientName") instanceof String client ? client.trim() : "";
+                    projects.add(new TogglProject(name.trim(), clientName, hours));
+                }
+            }
+        }
+        return new TogglDetails(parseDays(details, "remainingWorkdays"), parseDays(details, "remainingCalendarDays"),
+                parseFiniteNumber(details, "expectedCzk"), parseFiniteNumber(details, "deltaDays"),
+                parseHours(details, "requiredWorkdayHours"), parseHours(details, "requiredCalendarHours"),
+                Collections.unmodifiableList(projects));
+    }
+
+    private static Integer parseDays(JSONObject object, String field) {
+        Double value = parseFiniteNumber(object, field);
+        return value != null && value >= 0 && value <= Integer.MAX_VALUE && value == Math.rint(value)
+                ? value.intValue() : null;
+    }
+
+    private static Double parseHours(JSONObject object, String field) {
+        Double value = parseFiniteNumber(object, field);
+        return value != null && value >= 0 ? value : null;
+    }
+
+    private static Double parseFiniteNumber(JSONObject object, String field) {
+        if (!(object.opt(field) instanceof Number number)) {
+            return null;
+        }
+        double value = number.doubleValue();
+        return Double.isFinite(value) ? value : null;
     }
 
     private static LocalDate parseDate(String date) {
