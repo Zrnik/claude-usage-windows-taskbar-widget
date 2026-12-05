@@ -5,14 +5,18 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 NO_BUILD=0
+MOBILE=0
 for arg in "$@"; do
   case "$arg" in
     --no-build)
       NO_BUILD=1
       ;;
+    --mobile)
+      MOBILE=1
+      ;;
     *)
       echo "Unknown argument: $arg" >&2
-      echo "Usage: $0 [--no-build]" >&2
+      echo "Usage: $0 [--no-build] [--mobile]" >&2
       exit 2
       ;;
   esac
@@ -49,6 +53,10 @@ mkdir -p "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_STATE_HOME" "$XDG_RUNTIME_DIR
 chmod 700 "$XDG_RUNTIME_DIR"
 
 export CLAUDE_USAGE_WIDGET_PORT="${CLAUDE_USAGE_WIDGET_PORT:-43195}"
+unset AI_USAGE_WIDGET_MOBILE_TOKEN
+if [[ "$MOBILE" -eq 1 ]]; then
+  export AI_USAGE_WIDGET_MOBILE_TOKEN="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
+fi
 
 AGY_LOG_DIR="${HOME}/.gemini/antigravity-cli/log"
 count_cli_logs() {
@@ -147,3 +155,60 @@ print(
     f"accounts={len(state['accounts'])}, cli_logs={after})"
 )
 PY
+
+if [[ "$MOBILE" -eq 1 ]]; then
+  python3 - <<'PY'
+import json, math, os, time, urllib.error, urllib.request
+from datetime import datetime, timedelta, timezone
+
+origin = "http://127.0.0.1:43196"
+token = os.environ["AI_USAGE_WIDGET_MOBILE_TOKEN"]
+
+def request(path, method="GET", authorization=None):
+    headers = {"Authorization": f"Bearer {authorization}"} if authorization else {}
+    req = urllib.request.Request(origin + path, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=1) as response:
+            return response.status, response.read()
+    except urllib.error.HTTPError as error:
+        return error.code, b""
+
+for _ in range(25):
+    try:
+        status, _ = request("/v1/usage")
+        break
+    except urllib.error.URLError:
+        time.sleep(0.2)
+else:
+    raise SystemExit("Mobile API did not start")
+
+assert status == 401, status
+assert request("/v1/usage", authorization="0" * 64)[0] == 401
+request_started_at = datetime.now(timezone.utc)
+status, body = request("/v1/usage", authorization=token)
+response_received_at = datetime.now(timezone.utc)
+assert status == 200, status
+snapshot = json.loads(body)
+assert set(snapshot) == {"accounts", "toggl"} and isinstance(snapshot["accounts"], list)
+assert snapshot["toggl"] is None, snapshot["toggl"]
+for account in snapshot["accounts"]:
+    assert set(account) == {"id", "service", "hasError", "limits", "history"}, account.keys()
+    assert isinstance(account["history"], list) and len(account["history"]) <= 2017
+    labels = {limit["label"] for limit in account["limits"]}
+    timestamps = []
+    for point in account["history"]:
+        assert set(point) == {"timestamp", "limits"}
+        assert point["timestamp"].endswith("Z"), point["timestamp"]
+        timestamp = datetime.fromisoformat(point["timestamp"].replace("Z", "+00:00"))
+        assert request_started_at - timedelta(days=14) <= timestamp <= response_received_at
+        assert point["limits"] and point["limits"].keys() <= labels
+        assert all(math.isfinite(value) for value in point["limits"].values())
+        timestamps.append(timestamp)
+    assert timestamps == sorted(timestamps), timestamps
+assert request("/v1/usage", "POST", token)[0] == 405
+for path in ["/state", "/settings", "/update", "/refresh/all", "/projects/jira", "/projects/toggl"]:
+    for method in ["GET", "POST"]:
+        assert request(path, method, token)[0] == 404, (path, method)
+print("Mobile smoke check passed (authentication, snapshot shape, endpoint isolation)")
+PY
+fi

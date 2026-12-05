@@ -1,0 +1,62 @@
+plugins {
+    id 'com.android.application' version '8.13.0'
+}
+
+def appVersion = providers.gradleProperty('versionName').getOrElse('0.2.35')
+def versionParts = appVersion =~ /^(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})$/
+if (!versionParts.matches()) {
+    throw new GradleException('versionName must be MAJOR.MINOR.PATCH with MINOR and PATCH below 1000')
+}
+def appVersionCode = versionParts.group(1).toLong() * 1_000_000 +
+    versionParts.group(2).toLong() * 1_000 + versionParts.group(3).toLong()
+if (appVersionCode < 1 || appVersionCode > 2_100_000_000L) {
+    throw new GradleException('versionName maps to a versionCode outside the Android release range')
+}
+
+def releaseSigningProperties = ['androidKeystore', 'androidKeystorePassword', 'androidKeyAlias', 'androidKeyPassword']
+    .collectEntries { name -> [(name): providers.gradleProperty(name).orNull] }
+def releaseSigningConfigured = releaseSigningProperties.values().every { it }
+if (!releaseSigningConfigured && releaseSigningProperties.values().any { it }) {
+    throw new GradleException('Set all four Android release signing properties')
+}
+
+android {
+    namespace = 'io.github.zrnik.aiusagewidget'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'io.github.zrnik.aiusagewidget'
+        minSdk 26
+        targetSdk 36
+        versionCode = (int) appVersionCode
+        versionName = appVersion
+    }
+
+    signingConfigs {
+        if (releaseSigningConfigured) {
+            release {
+                storeFile rootProject.file(releaseSigningProperties.androidKeystore)
+                storePassword releaseSigningProperties.androidKeystorePassword
+                keyAlias releaseSigningProperties.androidKeyAlias
+                keyPassword releaseSigningProperties.androidKeyPassword
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            if (releaseSigningConfigured) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+
+    buildFeatures {
+        buildConfig = true
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

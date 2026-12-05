@@ -1,8 +1,18 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Net.Sockets;
 using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using ClaudeUsageWidgetProvider;
+
+var mobileToken = Environment.GetEnvironmentVariable("AI_USAGE_WIDGET_MOBILE_TOKEN");
+if (mobileToken is not null && !MobileUsageApi.IsValidToken(mobileToken))
+{
+    Console.Error.WriteLine("Mobile usage API disabled: AI_USAGE_WIDGET_MOBILE_TOKEN must be 64 hexadecimal characters.");
+    mobileToken = null;
+}
 
 var runtime = new DaemonRuntime();
 WebApplication? app = null;
@@ -32,7 +42,8 @@ if (app is null)
     return DaemonRuntime.AddressInUseExitCode;
 }
 
-await runtime.StartAsync(port);
+await using var mobileApp = await MobileUsageApi.TryStartAsync(runtime, mobileToken);
+await runtime.StartAsync(port, mobileApp is not null);
 await app.WaitForShutdownAsync();
 return 0;
 
@@ -128,6 +139,8 @@ static async Task<IResult> FetchJiraUsersAsync()
 internal sealed class DaemonRuntime
 {
     public const int AddressInUseExitCode = 78;
+    private const int MobileHistoryDays = 14;
+    private const int MobileHistoryMaxRecords = MobileHistoryDays * 24 * 6 + 1;
     private const int FirstPort = 43175;
     private const int LastPort = 43195;
     public const string PortRangeDescription = "127.0.0.1:43175-43195";
@@ -150,6 +163,7 @@ internal sealed class DaemonRuntime
     private TogglUsageData? _togglUsage;
     private JiraUsageData? _jiraUsage;
     private DateTimeOffset _startedAt = DateTimeOffset.UtcNow;
+    private bool _mobileUsageEnabled;
     private long _stateVersion;
     private Timer? _claudeTimer;
     private Timer? _togglJiraTimer;
@@ -194,8 +208,9 @@ internal sealed class DaemonRuntime
         return Results.Json(new { error = message }, DaemonRuntime.JsonOptions, statusCode: StatusCodes.Status502BadGateway);
     }
 
-    public async Task StartAsync(int port)
+    public async Task StartAsync(int port, bool mobileUsageEnabled)
     {
+        _mobileUsageEnabled = mobileUsageEnabled;
         Directory.CreateDirectory(XdgPaths.RuntimeDir);
         File.WriteAllText(Path.Combine(XdgPaths.RuntimeDir, "port"), port.ToString());
         ReconcileAccounts();
@@ -231,6 +246,77 @@ internal sealed class DaemonRuntime
                 KnownLabels = SettingsStore.Instance.GetKnownLabels().Select(x => new KnownLabel(x.Label, x.Display)).ToList()
             };
         }
+    }
+
+    public MobileUsageSnapshot GetMobileUsage(byte[] token)
+    {
+        lock (_lock)
+        {
+            var now = DateTime.UtcNow;
+            return new MobileUsageSnapshot(_accounts.Select(account =>
+            {
+                var (client, usage) = account;
+                var service = client.AccountService.ToString().ToLowerInvariant();
+                var key = Encoding.UTF8.GetBytes($"{service}:{client.AccountKey}");
+                var id = Convert.ToHexString(HMACSHA256.HashData(token, key));
+                var limits = usage?.Limits.Where(limit => double.IsFinite(limit.Utilization)).Select(limit =>
+                    new MobileLimit(limit.Label, RateLimitEntry.FormatDisplayLabel(limit.Label),
+                        Math.Clamp(limit.Utilization, 0, 100), limit.ResetsAt)).ToList() ?? [];
+                return new MobileAccount(
+                    id,
+                    service,
+                    client.LastError is not null,
+                    limits,
+                    GetMobileHistory(client.AccountKey, limits, now));
+            }).ToList(), GetMobileTogglUsage());
+        }
+    }
+
+    private static IReadOnlyList<MobileHistoryRecord> GetMobileHistory(string? accountKey,
+        IReadOnlyList<MobileLimit> limits, DateTime now)
+    {
+        if (string.IsNullOrEmpty(accountKey) || limits.Count == 0)
+            return [];
+
+        var activeLabels = limits.Select(limit => limit.Label).ToHashSet(StringComparer.Ordinal);
+        var cutoff = now.AddDays(-MobileHistoryDays);
+        var history = new List<MobileHistoryRecord>();
+        foreach (var record in UsageHistoryStore.Instance.GetHistory(accountKey))
+        {
+            if (record?.Limits == null || !DateTime.TryParseExact(record.Timestamp, "yyyy-MM-dd'T'HH:mm:ss'Z'",
+                    CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
+                    out var timestamp) || timestamp < cutoff || timestamp > now)
+                continue;
+
+            var values = record.Limits.Where(limit => activeLabels.Contains(limit.Key) && double.IsFinite(limit.Value))
+                .ToDictionary(limit => limit.Key, limit => limit.Value, StringComparer.Ordinal);
+            if (values.Count > 0)
+                history.Add(new MobileHistoryRecord(timestamp, values));
+        }
+
+        return history.OrderBy(record => record.Timestamp).TakeLast(MobileHistoryMaxRecords).ToList();
+    }
+
+    private MobileTogglUsage? GetMobileTogglUsage()
+    {
+        if (string.IsNullOrWhiteSpace(SettingsStore.Instance.TogglApiKey) ||
+            _togglUsage is not { } usage || !IsCurrentTogglMonth(usage) ||
+            !double.IsFinite(usage.EarnedCzk) || !double.IsFinite(usage.TargetCzk))
+            return null;
+
+        var monthStart = usage.MonthStart;
+        var days = usage.DailyBreakdown?.Where(day => day != null && double.IsFinite(day.EarnedCzk) &&
+                day.Date.Year == monthStart.Year && day.Date.Month == monthStart.Month)
+            .OrderBy(day => day.Date)
+            .Select(day => new MobileDayEarnings(day.Date, day.EarnedCzk))
+            .ToList() ?? [];
+        return new MobileTogglUsage(usage.EarnedCzk, usage.TargetCzk, monthStart, days);
+    }
+
+    private static bool IsCurrentTogglMonth(TogglUsageData usage)
+    {
+        var now = DateTimeOffset.Now;
+        return usage.MonthStart.Year == now.Year && usage.MonthStart.Month == now.Month;
     }
 
     public async Task<bool> RefreshAsync(string service, bool force)
@@ -365,7 +451,7 @@ internal sealed class DaemonRuntime
                 var (client, previous) = snapshot[i];
                 if (targetService.HasValue && client.AccountService != targetService.Value)
                     continue;
-                if (!targetService.HasValue && !IsServiceShown(client.AccountService, settings))
+                if (!targetService.HasValue && !_mobileUsageEnabled && !IsServiceShown(client.AccountService, settings))
                     continue;
 
                 var usage = await client.GetUsageAsync(force);
@@ -409,8 +495,11 @@ internal sealed class DaemonRuntime
                 if (usage != null)
                 {
                     _togglUsage = usage;
-                    TogglHistoryStore.Instance.Append(usage);
-                    TogglHistoryStore.Instance.SaveSnapshot(usage);
+                    if (IsCurrentTogglMonth(usage))
+                    {
+                        TogglHistoryStore.Instance.Append(usage);
+                        TogglHistoryStore.Instance.SaveSnapshot(usage);
+                    }
                 }
                 _stateVersion++;
             }

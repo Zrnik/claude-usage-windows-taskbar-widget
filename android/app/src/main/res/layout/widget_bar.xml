@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/bar_surface"
+    android:layout_width="match_parent"
+    android:layout_height="14dp"
+    android:layout_marginBottom="1dp"
+    android:background="#384154">
+
+    <ProgressBar
+        android:id="@+id/bar_green"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:minHeight="14dp"
+        android:maxHeight="14dp"
+        android:progressDrawable="@drawable/widget_bar_fill"
+        android:progressTint="#4CAF50"
+        android:visibility="gone" />
+
+    <ProgressBar
+        android:id="@+id/bar_orange"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:minHeight="14dp"
+        android:maxHeight="14dp"
+        android:progressDrawable="@drawable/widget_bar_fill"
+        android:progressTint="#FF9800"
+        android:visibility="gone" />
+
+    <ProgressBar
+        android:id="@+id/bar_purple"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:minHeight="14dp"
+        android:maxHeight="14dp"
+        android:progressDrawable="@drawable/widget_bar_fill"
+        android:progressTint="#9C27B0"
+        android:visibility="gone" />
+
+    <ProgressBar
+        android:id="@+id/bar_red"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:minHeight="14dp"
+        android:maxHeight="14dp"
+        android:progressDrawable="@drawable/widget_bar_fill"
+        android:progressTint="#F44336"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="3dp"
+        android:paddingEnd="3dp">
+
+        <TextView
+            android:id="@+id/bar_label"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:textColor="#FFFFFF"
+            android:shadowColor="#D0000000"
+            android:shadowRadius="1.5"
+            android:textSize="9sp" />
+
+        <TextView
+            android:id="@+id/bar_value"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:includeFontPadding="false"
+            android:layout_marginStart="2dp"
+            android:maxLines="1"
+            android:textColor="#FFFFFF"
+            android:shadowColor="#D0000000"
+            android:shadowRadius="1.5"
+            android:textSize="9sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+</FrameLayout>
