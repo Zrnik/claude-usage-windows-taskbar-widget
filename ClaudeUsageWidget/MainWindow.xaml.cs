@@ -109,6 +109,12 @@ public partial class MainWindow : Window
     private static JiraUsageData? _sharedJiraUsage;
     private int _refreshTick;
     private readonly UsageHistoryStore _historyStore = UsageHistoryStore.Instance;
+    private readonly SemaphoreSlim _accountsRefreshGate = new(1, 1);
+    private readonly SemaphoreSlim _togglRefreshGate = new(1, 1);
+    private bool _refreshInProgress;
+    private readonly WindowsMobileUsageSource? _mobileUsage;
+    private readonly Func<bool>? _hasActiveMobileDevices;
+    private bool MobileUsageEnabled => _hasActiveMobileDevices?.Invoke() == true;
     private readonly IntPtr _taskbarHwnd;
     private readonly bool _isPrimary;
     private readonly Dictionary<uint, bool> _isExplorerPidCache = new();
@@ -164,16 +170,14 @@ public partial class MainWindow : Window
         return IntPtr.Zero;
     }
 
-    internal MainWindow(List<ClaudeApiClient> clients, TogglApiClient? togglClient, IntPtr taskbarHwnd, bool isPrimary)
+    internal MainWindow(TogglApiClient? togglClient, IntPtr taskbarHwnd, bool isPrimary,
+        WindowsMobileUsageSource? mobileUsage = null, Func<bool>? hasActiveMobileDevices = null)
     {
         _taskbarHwnd = taskbarHwnd;
         _isPrimary = isPrimary;
+        _mobileUsage = mobileUsage;
+        _hasActiveMobileDevices = hasActiveMobileDevices;
         InitializeComponent();
-
-        // Claude/Codex panely jdou před Toggl/Jira — pokud konstruktor dostane prázdný seznam,
-        // doplní se později přes AddAccounts() (async load po Show()).
-        foreach (var client in clients)
-            AppendAccountPanel(client);
 
         // Always instantiate Toggl client + panel so the tile can hot-reload when API key is entered
         var togglInstance = togglClient ?? new TogglApiClient();
@@ -222,9 +226,6 @@ public partial class MainWindow : Window
 
             if (_isPrimary)
             {
-                foreach (var (_, panel, _) in _accounts)
-                    if (panel.Visibility == Visibility.Visible)
-                        panel.ShowLoadingState();
                 if (_togglAccount?.Panel.Visibility == Visibility.Visible)
                     _togglAccount?.Panel.ShowLoadingState();
                 if (_jiraAccount?.Panel.Visibility == Visibility.Visible)
@@ -232,44 +233,7 @@ public partial class MainWindow : Window
 
                 StartSpinnerTimer();
 
-                var tasks = _accounts.Select((entry, i) => (Index: i, Task: entry.Client.GetUsageAsync())).ToList();
-                foreach (var (index, task) in tasks)
-                {
-                    var usage = await task;
-                    var (client, panel, _) = _accounts[index];
-                    if (usage != null)
-                    {
-                        _accounts[index] = (client, panel, usage);
-                        SettingsStore.Instance.RegisterKnownLabels(client.AccountService, usage);
-                        if (panel.Visibility == Visibility.Visible)
-                            panel.UpdateBars(usage);
-                        _historyStore.Append(client.AccountKey, usage);
-                        NotificationService.Instance.CheckAndNotify(client.AccountKey, usage);
-                        if (client.AccountKey != null)
-                            SharedUsage[client.AccountKey] = usage;
-                    }
-                    else if (panel.Visibility == Visibility.Visible)
-                    {
-                        panel.ShowErrorState(client.LastError);
-                    }
-                }
-
-                if (_togglAccount is { } toggl && toggl.Panel.Visibility == Visibility.Visible)
-                {
-                    var togglUsage = await toggl.Client.GetUsageAsync();
-                    if (togglUsage != null)
-                    {
-                        _togglAccount = (toggl.Client, toggl.Panel, togglUsage);
-                        toggl.Panel.UpdateTogglBars(togglUsage);
-                        TogglHistoryStore.Instance.Append(togglUsage);
-                        TogglHistoryStore.Instance.SaveSnapshot(togglUsage);
-                        _sharedTogglUsage = togglUsage;
-                    }
-                    else
-                    {
-                        toggl.Panel.ShowErrorState(toggl.Client.LastError);
-                    }
-                }
+                await RefreshTogglAsync(saveSnapshot: true);
 
                 if (_jiraAccount is { } jira && jira.Panel.Visibility == Visibility.Visible)
                 {
@@ -356,28 +320,8 @@ public partial class MainWindow : Window
 
         StartSpinnerTimer();
 
-        // Postupně přivolat usage pro každý nový účet
-        for (int i = 0; i < _accounts.Count; i++)
-        {
-            var (client, panel, _) = _accounts[i];
-            if (panel.Visibility != Visibility.Visible) continue;
-
-            var usage = await client.GetUsageAsync();
-            if (usage != null)
-            {
-                _accounts[i] = (client, panel, usage);
-                SettingsStore.Instance.RegisterKnownLabels(client.AccountService, usage);
-                panel.UpdateBars(usage);
-                _historyStore.Append(client.AccountKey, usage);
-                NotificationService.Instance.CheckAndNotify(client.AccountKey, usage);
-                if (client.AccountKey != null)
-                    SharedUsage[client.AccountKey] = usage;
-            }
-            else
-            {
-                panel.ShowErrorState(client.LastError);
-            }
-        }
+        PublishMobileUsage();
+        await RefreshAccountsAsync();
 
         // Po fetchnutí všech účtů zastavit spinner (pokud už Toggl/Jira skončily)
         StopSpinner();
@@ -480,64 +424,83 @@ public partial class MainWindow : Window
         _refreshTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
         _refreshTimer.Tick += async (_, _) =>
         {
-            for (int i = 0; i < _accounts.Count; i++)
+            if (_refreshInProgress) return;
+            if (_fullscreenMode && !MobileUsageEnabled)
             {
-                var (client, panel, _) = _accounts[i];
-                if (panel.Visibility != Visibility.Visible) continue;
-                var usage = await client.GetUsageAsync();
-                if (usage != null)
-                {
-                    _accounts[i] = (client, panel, usage);
-                    SettingsStore.Instance.RegisterKnownLabels(client.AccountService, usage);
-                    panel.UpdateBars(usage);
-                    _historyStore.Append(client.AccountKey, usage);
-                    NotificationService.Instance.CheckAndNotify(client.AccountKey, usage);
-                    if (client.AccountKey != null)
-                        SharedUsage[client.AccountKey] = usage;
-                }
-                else
-                {
-                    panel.ShowErrorState(client.LastError);
-                }
+                _refreshTimer.Stop();
+                return;
             }
 
-            _refreshTick++;
-            if (_refreshTick % 5 == 0 && _togglAccount is { } toggl &&
-                toggl.Panel.Visibility == Visibility.Visible)
+            _refreshInProgress = true;
+            try
             {
-                var togglUsage = await toggl.Client.GetUsageAsync();
-                if (togglUsage != null)
-                {
-                    _togglAccount = (toggl.Client, toggl.Panel, togglUsage);
-                    toggl.Panel.UpdateTogglBars(togglUsage);
-                    TogglHistoryStore.Instance.Append(togglUsage);
-                    _sharedTogglUsage = togglUsage;
-                }
-                else
-                {
-                    toggl.Panel.ShowErrorState(toggl.Client.LastError);
-                }
-            }
+                await RefreshAccountsAsync();
 
-            if (_refreshTick % 5 == 0 && _jiraAccount is { } jira &&
-                jira.Panel.Visibility == Visibility.Visible)
+                _refreshTick++;
+                if (_refreshTick % 5 == 0)
+                {
+                    await RefreshTogglAsync();
+                    if (!_fullscreenMode && _jiraAccount is { } jira && jira.Panel.Visibility == Visibility.Visible)
+                    {
+                        var jiraUsage = await jira.Client.GetUsageAsync();
+                        if (jiraUsage != null)
+                        {
+                            _jiraAccount = (jira.Client, jira.Panel, jiraUsage);
+                            jira.Panel.UpdateJiraBars(jiraUsage);
+                            _sharedJiraUsage = jiraUsage;
+                        }
+                        else
+                        {
+                            jira.Panel.ShowErrorState(jira.Client.LastError);
+                        }
+                    }
+                }
+
+                UsageUpdated?.Invoke();
+            }
+            finally
             {
-                var jiraUsage = await jira.Client.GetUsageAsync();
-                if (jiraUsage != null)
-                {
-                    _jiraAccount = (jira.Client, jira.Panel, jiraUsage);
-                    jira.Panel.UpdateJiraBars(jiraUsage);
-                    _sharedJiraUsage = jiraUsage;
-                }
-                else
-                {
-                    jira.Panel.ShowErrorState(jira.Client.LastError);
-                }
+                _refreshInProgress = false;
             }
-
-            UsageUpdated?.Invoke();
         };
         _refreshTimer.Start();
+    }
+
+    internal async Task RefreshAfterMobilePairingAsync()
+    {
+        if (!MobileUsageEnabled) return;
+
+        PublishMobileUsage();
+        _refreshTimer?.Start();
+        await Task.WhenAll(RefreshAccountsAsync(hiddenOnly: true), RefreshTogglAsync(hiddenOnly: true));
+    }
+
+    private async Task RefreshAccountsAsync(bool hiddenOnly = false)
+    {
+        await _accountsRefreshGate.WaitAsync();
+        try
+        {
+            for (int i = 0; i < _accounts.Count; i++)
+            {
+                var panel = _accounts[i].Panel;
+                bool visible = panel.Visibility == Visibility.Visible;
+                if (visible ? !hiddenOnly : MobileUsageEnabled)
+                    await RefreshAccountAsync(i);
+            }
+            PublishMobileUsage();
+        }
+        finally
+        {
+            _accountsRefreshGate.Release();
+        }
+    }
+
+    private void PublishMobileUsage()
+    {
+        if (_mobileUsage is not { } mobileUsage || !MobileUsageEnabled) return;
+
+        var toggl = !string.IsNullOrWhiteSpace(SettingsStore.Instance.TogglApiKey) ? _togglAccount?.LastUsage : null;
+        mobileUsage.Publish(_accounts.Select(account => (account.Client, account.LastUsage)), toggl);
     }
 
     private const double DefaultColWidth = 170.0;
@@ -634,6 +597,8 @@ public partial class MainWindow : Window
             foreach (var (_, panel, lastUsage) in _accounts)
                 if (lastUsage != null && panel.Visibility == Visibility.Visible)
                     panel.UpdateBars(lastUsage);
+
+            PublishMobileUsage();
         });
     }
 
@@ -728,7 +693,8 @@ public partial class MainWindow : Window
     private void EnterFullscreenMode()
     {
         _fullscreenMode = true;
-        _refreshTimer?.Stop();
+        if (!MobileUsageEnabled)
+            _refreshTimer?.Stop();
         _textTimer?.Stop();
         _trayWatchTimer?.Stop();
         _topMostEnforcer?.Pause();
@@ -904,18 +870,47 @@ public partial class MainWindow : Window
         if (!_isPrimary || _togglAccount is not { } toggl) return;
         toggl.Panel.ShowLoadingState();
         StartSpinnerTimer();
-        var usage = await toggl.Client.GetUsageAsync(forceRefresh: true);
-        StopSpinner();
-        if (usage != null)
+        try
         {
-            _togglAccount = (toggl.Client, toggl.Panel, usage);
-            toggl.Panel.UpdateTogglBars(usage);
-            TogglHistoryStore.Instance.Append(usage);
-            TogglHistoryStore.Instance.SaveSnapshot(usage);
+            await RefreshTogglAsync(forceRefresh: true, saveSnapshot: true);
         }
-        else
+        finally
         {
-            toggl.Panel.ShowErrorState(toggl.Client.LastError);
+            StopSpinner();
+        }
+    }
+
+    private async Task RefreshTogglAsync(bool hiddenOnly = false, bool forceRefresh = false, bool saveSnapshot = false)
+    {
+        await _togglRefreshGate.WaitAsync();
+        try
+        {
+            if (_togglAccount is not { } toggl) return;
+            bool visible = toggl.Panel.Visibility == Visibility.Visible;
+            bool mobileTogglEnabled = MobileUsageEnabled && !string.IsNullOrWhiteSpace(SettingsStore.Instance.TogglApiKey);
+            if (!forceRefresh && !(visible ? !hiddenOnly : mobileTogglEnabled)) return;
+
+            var usage = await toggl.Client.GetUsageAsync(forceRefresh);
+            if (usage != null)
+            {
+                _togglAccount = (toggl.Client, toggl.Panel, usage);
+                if (toggl.Panel.Visibility == Visibility.Visible || forceRefresh)
+                    toggl.Panel.UpdateTogglBars(usage);
+                TogglHistoryStore.Instance.Append(usage);
+                if (saveSnapshot || mobileTogglEnabled)
+                    TogglHistoryStore.Instance.SaveSnapshot(usage);
+                if (!forceRefresh)
+                    _sharedTogglUsage = usage;
+            }
+            else if (toggl.Panel.Visibility == Visibility.Visible || forceRefresh)
+            {
+                toggl.Panel.ShowErrorState(toggl.Client.LastError);
+            }
+            PublishMobileUsage();
+        }
+        finally
+        {
+            _togglRefreshGate.Release();
         }
     }
 
@@ -1017,29 +1012,48 @@ public partial class MainWindow : Window
     private async Task ForceRefreshAccount(int index)
     {
         if (!_isPrimary || index >= _accounts.Count) return;
-        var (client, panel, _) = _accounts[index];
+        var panel = _accounts[index].Panel;
 
         panel.ShowLoadingState();
         StartSpinnerTimer();
 
-        var usage = await client.GetUsageAsync(forceRefresh: true);
-        StopSpinner();
+        await _accountsRefreshGate.WaitAsync();
+        try
+        {
+            await RefreshAccountAsync(index, forceRefresh: true);
+            PublishMobileUsage();
+            UsageUpdated?.Invoke();
+        }
+        finally
+        {
+            _accountsRefreshGate.Release();
+            StopSpinner();
+        }
+    }
 
+    private async Task RefreshAccountAsync(int index, bool forceRefresh = false)
+    {
+        var (client, panel, _) = _accounts[index];
+        var usage = await client.GetUsageAsync(forceRefresh);
+        bool updateDesktop = panel.Visibility == Visibility.Visible || forceRefresh;
         if (usage != null)
         {
             _accounts[index] = (client, panel, usage);
-            SettingsStore.Instance.RegisterKnownLabels(client.AccountService, usage);
-            panel.UpdateBars(usage);
+            if (updateDesktop)
+            {
+                SettingsStore.Instance.RegisterKnownLabels(client.AccountService, usage);
+                panel.UpdateBars(usage);
+            }
             _historyStore.Append(client.AccountKey, usage);
-            NotificationService.Instance.CheckAndNotify(client.AccountKey, usage);
+            if (updateDesktop)
+                NotificationService.Instance.CheckAndNotify(client.AccountKey, usage);
             if (client.AccountKey != null)
                 SharedUsage[client.AccountKey] = usage;
         }
-        else
+        else if (updateDesktop)
         {
             panel.ShowErrorState(client.LastError);
         }
-        UsageUpdated?.Invoke();
     }
 
     private void OnRightClick(object sender, MouseButtonEventArgs e)

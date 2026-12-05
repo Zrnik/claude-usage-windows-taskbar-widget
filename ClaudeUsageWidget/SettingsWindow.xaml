@@ -112,6 +112,9 @@
                               Foreground="White" FontSize="11" Margin="0,0,0,8"/>
                     <CheckBox x:Name="DesktopShortcutCheck" Content="Desktop shortcut"
                               Foreground="White" FontSize="11" Margin="0,0,0,8"/>
+                    <Button Content="_Mobile pairing…" Click="OpenMobilePairing"
+                            HorizontalAlignment="Left" Margin="0,0,0,8" Padding="8,4"
+                            Background="#333333" Foreground="White" BorderBrush="#555555"/>
 
                     <StackPanel x:Name="ChartWindowsPanel"/>
                 </StackPanel>

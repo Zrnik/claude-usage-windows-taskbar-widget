@@ -22,4 +22,9 @@ ConfigModel {
         icon: "view-task"
         source: "../ui/ConfigJira.qml"
     }
+    ConfigCategory {
+        name: i18n("Mobile Pairing")
+        icon: "phone"
+        source: "../ui/ConfigMobilePairing.qml"
+    }
 }

@@ -6,6 +6,7 @@ import android.content.SharedPreferences;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.Collections;
+import java.util.Locale;
 
 import org.json.JSONException;
 
@@ -17,11 +18,17 @@ final class WidgetPreferences {
     private static final String TOKEN = "token";
     private static final String HIDE_EARNINGS = "hide_earnings";
     private static final String SHOW_TOGGL = "service:toggl";
-    private static final String CONNECTION_REVISION = "connection_revision";
+    static final String CONNECTION_REVISION = "connection_revision";
+    private static final String CERTIFICATE_PIN = "certificate_pin";
+    private static final String TAILSCALE_CONNECTION = "tailscale_connection";
 
-    record Connection(String endpoint, String token, long revision) {
+    record Connection(String endpoint, String token, String certificateSha256, boolean tailscale, long revision) {
         boolean isConfigured() {
             return !endpoint.isEmpty() && !token.isEmpty();
+        }
+
+        boolean isPaired() {
+            return !certificateSha256.isEmpty();
         }
     }
 
@@ -49,17 +56,34 @@ final class WidgetPreferences {
 
     Connection connection() {
         return new Connection(storage.getString(URL, ""), storage.getString(TOKEN, ""),
+                storage.getString(CERTIFICATE_PIN, ""), storage.getBoolean(TAILSCALE_CONNECTION, false),
                 storage.getLong(CONNECTION_REVISION, 0));
     }
 
     void saveConnection(String endpoint, String token) {
         Connection oldConnection = connection();
-        if (endpoint.equals(oldConnection.endpoint()) && token.equals(oldConnection.token())) {
+        if (!oldConnection.isPaired() && endpoint.equals(oldConnection.endpoint())
+                && token.equals(oldConnection.token())) {
             return;
         }
         storage.edit().putString(URL, endpoint).putString(TOKEN, token)
+                .remove(CERTIFICATE_PIN).remove(TAILSCALE_CONNECTION)
                 .putLong(CONNECTION_REVISION, oldConnection.revision() + 1)
                 .remove(SNAPSHOT).remove(UPDATED_AT).remove(ERROR).apply();
+    }
+
+    void savePairing(PairingInvite invite, String token) {
+        Connection oldConnection = connection();
+        String endpoint = invite.endpoint() + "/v1/usage";
+        String pin = invite.certificateSha256().toLowerCase(Locale.ROOT);
+        SharedPreferences.Editor editor = storage.edit().putString(URL, endpoint).putString(TOKEN, token)
+                .putString(CERTIFICATE_PIN, pin).putBoolean(TAILSCALE_CONNECTION, invite.tailscale())
+                .putLong(CONNECTION_REVISION, oldConnection.revision() + 1).remove(ERROR);
+        if (!endpoint.equals(oldConnection.endpoint()) || !pin.equals(oldConnection.certificateSha256())
+                || invite.tailscale() != oldConnection.tailscale()) {
+            editor.remove(SNAPSHOT).remove(UPDATED_AT);
+        }
+        editor.apply();
     }
 
     UsageData.Snapshot snapshot() {

@@ -1,29 +1,11 @@
-using System.Net.Http.Headers;
 using System.Security.Cryptography;
-using System.Text.Json;
-
-internal sealed record MobileUsageSnapshot(IReadOnlyList<MobileAccount> Accounts, MobileTogglUsage? Toggl);
-
-internal sealed record MobileTogglUsage(double EarnedCzk, double TargetCzk, DateTimeOffset MonthStart,
-    IReadOnlyList<MobileDayEarnings> DailyBreakdown);
-
-internal sealed record MobileDayEarnings(DateTimeOffset Date, double EarnedCzk);
-
-internal sealed record MobileAccount(string Id, string Service, bool HasError, IReadOnlyList<MobileLimit> Limits,
-    IReadOnlyList<MobileHistoryRecord> History);
-
-internal sealed record MobileLimit(string Label, string DisplayLabel, double Utilization, DateTimeOffset ResetsAt);
-
-internal sealed record MobileHistoryRecord(DateTime Timestamp, IReadOnlyDictionary<string, double> Limits);
+using ClaudeUsageWidget.Mobile;
 
 internal static class MobileUsageApi
 {
     private const int Port = 43196;
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
-    public static bool IsValidToken(string token) => token.Length == 64 && token.All(Uri.IsHexDigit);
-
-    public static async Task<WebApplication?> TryStartAsync(DaemonRuntime runtime, string? mobileToken)
+    public static async Task<WebApplication?> TryStartAsync(IMobileUsageSource usageSource, string? mobileToken)
     {
         if (mobileToken is null)
             return null;
@@ -33,13 +15,14 @@ internal static class MobileUsageApi
         builder.WebHost.UseUrls($"http://127.0.0.1:{Port}");
         var app = builder.Build();
 
-        app.MapGet("/v1/usage", (HttpContext context) =>
+        app.MapGet("/v1/usage", async (HttpContext context) =>
         {
             context.Response.Headers.CacheControl = "no-store";
-            if (!IsAuthorized(context.Request, token))
+            if (MobileRequest.ReadBearerToken(context.Request) is not { } suppliedToken ||
+                !CryptographicOperations.FixedTimeEquals(suppliedToken, token))
                 return Results.Unauthorized();
 
-            return Results.Json(runtime.GetMobileUsage(token), JsonOptions);
+            return Results.Json(await usageSource.GetUsageAsync(token, context.RequestAborted));
         });
 
         try
@@ -54,11 +37,4 @@ internal static class MobileUsageApi
             return null;
         }
     }
-
-    private static bool IsAuthorized(HttpRequest request, byte[] token) =>
-        AuthenticationHeaderValue.TryParse(request.Headers.Authorization, out var authorization)
-        && authorization.Scheme.Equals("Bearer", StringComparison.OrdinalIgnoreCase)
-        && authorization.Parameter is { } parameter
-        && IsValidToken(parameter)
-        && CryptographicOperations.FixedTimeEquals(Convert.FromHexString(parameter), token);
 }

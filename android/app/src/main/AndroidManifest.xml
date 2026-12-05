@@ -2,9 +2,15 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+
+    <queries>
+        <package android:name="com.tailscale.ipn" />
+    </queries>
 
     <application
         android:allowBackup="false"
@@ -23,6 +29,8 @@
         </activity>
         <activity android:name=".DetailsActivity" android:exported="false"
             android:label="@string/details_title" android:launchMode="singleTop" />
+        <activity android:name="com.journeyapps.barcodescanner.CaptureActivity"
+            android:exported="false" />
         <receiver android:name=".UsageWidget" android:exported="false"
             android:label="@string/widget_standard_title">
             <intent-filter>

@@ -18,6 +18,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\src\ClaudeUsageWidget.Mobile\ClaudeUsageWidget.Mobile.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Resource Include="Assets\claude-logo.png" />
     <Resource Include="Assets\codex-logo.png" />
     <Resource Include="Assets\antigravity-logo.png" />

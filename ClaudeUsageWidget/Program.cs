@@ -2,12 +2,16 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows;
+using System.Windows.Threading;
+using ClaudeUsageWidget.Mobile;
 
 namespace ClaudeUsageWidgetProvider;
 
 internal class App : Application
 {
     private Mutex? _mutex;
+    private Task? _mobileStartup;
+    internal MobilePairingService MobilePairing { get; private set; } = null!;
 
     [DllImport("user32.dll")]
     private static extern IntPtr FindWindow(string lpClassName, string? lpWindowName);
@@ -108,9 +112,38 @@ internal class App : Application
 
         // Okno UKÁZAT IHNED — bez Claude účtů. Credential loading volá wsl.exe (1-5s cold start),
         // synchronní načtení by zdrželo zobrazení widgetu o několik sekund.
-        var primaryWindow = new MainWindow([], togglClient, primaryHwnd, isPrimary: true);
+        var mobileUsage = new WindowsMobileUsageSource(() =>
+        {
+            if (!Dispatcher.HasShutdownStarted)
+            {
+                _ = Dispatcher.InvokeAsync(() =>
+                {
+                    if (MainWindow is MainWindow window)
+                        _ = window.RefreshAfterMobilePairingAsync();
+                }, DispatcherPriority.Background);
+            }
+        });
+        var mobileStorage = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "ClaudeUsageWidget", "mobile-pairing");
+        MobilePairing = new MobilePairingService(mobileStorage, mobileUsage, WriteCrashLog);
+
+        var primaryWindow = new MainWindow(togglClient, primaryHwnd, isPrimary: true,
+            mobileUsage: mobileUsage, hasActiveMobileDevices: () => MobilePairing.HasActiveDevices);
         MainWindow = primaryWindow;
         primaryWindow.Show();
+        _mobileStartup = Task.Run(async () =>
+        {
+            try
+            {
+                await MobilePairing.StartExistingAsync().ConfigureAwait(false);
+                if (MobilePairing.HasActiveDevices)
+                    mobileUsage.OnDevicePaired();
+            }
+            catch (Exception ex)
+            {
+                WriteCrashLog("Mobile pairing startup failed: " + ex);
+            }
+        });
 
         var secondaryWindows = new List<MainWindow>();
         EnumWindows((hwnd, _) =>
@@ -119,7 +152,7 @@ internal class App : Application
             GetClassName(hwnd, sb, 64);
             if (sb.ToString() == "Shell_SecondaryTrayWnd")
             {
-                var sw = new MainWindow([], togglClient, hwnd, isPrimary: false);
+                var sw = new MainWindow(togglClient, hwnd, isPrimary: false);
                 sw.Show();
                 secondaryWindows.Add(sw);
             }
@@ -162,6 +195,24 @@ internal class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        if (_mobileStartup is { } startup)
+        {
+            var stopMobile = Task.Run(async () =>
+            {
+                try
+                {
+                    await startup.ConfigureAwait(false);
+                    await MobilePairing.DisposeAsync().ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    WriteCrashLog("Mobile pairing shutdown failed: " + ex);
+                }
+            });
+            if (!stopMobile.Wait(TimeSpan.FromSeconds(4)))
+                WriteCrashLog("Mobile pairing shutdown timed out.");
+        }
+
         _mutex?.ReleaseMutex();
         _mutex?.Dispose();
         base.OnExit(e);
