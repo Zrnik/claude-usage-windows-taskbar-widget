@@ -12,13 +12,11 @@
     <string name="refresh">Refresh usage</string>
     <string name="open_settings">Open settings</string>
     <string name="widget_more">+%1$d</string>
-    <string name="widget_column_more">%1$s +%2$d</string>
     <plurals name="widget_more_description">
         <item quantity="one">%d more service or account. Tap three times quickly for charts.</item>
         <item quantity="other">%d more services or accounts. Tap three times quickly for charts.</item>
     </plurals>
     <string name="widget_saved">Stale · %1$s</string>
-    <string name="widget_earnings_hidden">Hidden</string>
     <string name="details_title">Usage details</string>
     <string name="setup_required">Pair with the desktop gateway</string>
     <string name="waiting_for_usage">Waiting for usage</string>
@@ -76,7 +74,7 @@
     <string name="connection_token_error">Enter the 64-character read-only token</string>
     <string name="display_heading">Widget display</string>
     <string name="hide_earnings">Hide earnings</string>
-    <string name="hide_earnings_help">Hide Toggl earnings, target and progress on your home screen and in usage details.</string>
+    <string name="hide_earnings_help">Hide Toggl currency amounts and the earnings chart. The widget can still show monthly progress as a percentage and today\'s hours.</string>
     <string name="toggl_track">Toggl Track</string>
     <string name="toggl_earnings_hidden">Earnings hidden</string>
     <string name="toggl_earned">Earned %1$s</string>
@@ -85,8 +83,25 @@
     <string name="toggl_month_history">Monthly earnings</string>
     <string name="toggl_history_description">Cumulative earnings this month, %1$s earned.</string>
     <string name="toggl_history_goal_description">Cumulative earnings this month, %1$s earned toward a target of %2$s. Dashed lines show the target and the pace needed to reach it.</string>
-    <string name="services_heading">Services</string>
-    <string name="limits_heading">Visible limits</string>
+    <string name="services_heading">Default services</string>
+    <string name="limits_heading">Default visible limits</string>
     <string name="limits_waiting">Connect the daemon to choose which limits to display.</string>
     <string name="pin_widget">Add to home screen</string>
+    <string name="configure_widgets">Configure a home screen widget</string>
+    <string name="no_widgets">Add a widget to your home screen to configure it here.</string>
+    <string name="widget_instance">%1$s · #%2$d</string>
+    <plurals name="widget_selection_help">
+        <item quantity="one">Select the accounts and limits for this widget. Untouched options use your phone defaults. This size shows up to %1$d column.</item>
+        <item quantity="other">Select the accounts and limits for this widget. Untouched options use your phone defaults. This size shows up to %1$d columns.</item>
+    </plurals>
+    <string name="widget_width_help">Enter a width from %1$d to %2$d%% or leave it blank for Auto. Automatic columns share the remaining space. Widths adjust proportionally if all are set or there is no space left.</string>
+    <string name="widget_width_unavailable">Column widths are equal on this version of Android.</string>
+    <string name="widget_settings_no_accounts">Pair with the desktop gateway and refresh in the app to choose account limits.</string>
+    <string name="widget_width_auto">Auto</string>
+    <string name="widget_column_width">%1$s column width (%%)</string>
+    <string name="widget_width_invalid">Enter a whole number from 1 to 100 or leave it blank for Auto.</string>
+    <string name="save_widget">Save widget</string>
+    <string name="reset_widget">Restore phone defaults</string>
+    <string name="reset_widget_confirmation">Clear the account, limit and width choices saved for this widget?</string>
+    <string name="widget_removed">This widget is no longer available.</string>
 </resources>

@@ -3,7 +3,7 @@ namespace ClaudeUsageWidget.Mobile;
 public sealed record MobileUsageSnapshot(IReadOnlyList<MobileAccount> Accounts, MobileTogglUsage? Toggl);
 
 public sealed record MobileTogglUsage(double EarnedCzk, double TargetCzk, DateTimeOffset MonthStart,
-    IReadOnlyList<MobileDayEarnings> DailyBreakdown);
+    IReadOnlyList<MobileDayEarnings> DailyBreakdown, double? TodayHours, double? DailyTargetHours);
 
 public sealed record MobileDayEarnings(DateTimeOffset Date, double EarnedCzk);
 

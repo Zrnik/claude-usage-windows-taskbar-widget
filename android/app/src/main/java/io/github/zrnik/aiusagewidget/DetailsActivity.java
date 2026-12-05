@@ -1,6 +1,7 @@
 package io.github.zrnik.aiusagewidget;
 
 import android.app.Activity;
+import android.appwidget.AppWidgetManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Insets;
@@ -42,6 +43,7 @@ public final class DetailsActivity extends Activity {
             | DateUtils.FORMAT_NO_YEAR;
 
     private WidgetPreferences preferences;
+    private WidgetSettings widgetSettings;
     private ScrollView scroll;
     private LinearLayout body;
     private Button refresh;
@@ -63,6 +65,7 @@ public final class DetailsActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         preferences = new WidgetPreferences(this);
+        loadWidgetSettings(getIntent());
         scroll = new ScrollView(this);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             scroll.setOnApplyWindowInsetsListener((view, windowInsets) -> {
@@ -130,6 +133,7 @@ public final class DetailsActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        loadWidgetSettings(intent);
         selectFromIntent(intent);
         scrollY = 0;
         renderStatus();
@@ -147,6 +151,12 @@ public final class DetailsActivity extends Activity {
     private void selectFromIntent(Intent intent) {
         selectedAccount = intent.getStringExtra(EXTRA_ACCOUNT_ID);
         selectedLimit = intent.getStringExtra(EXTRA_LIMIT_KEY);
+    }
+
+    private void loadWidgetSettings(Intent intent) {
+        int widgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,
+                AppWidgetManager.INVALID_APPWIDGET_ID);
+        widgetSettings = new WidgetSettings(this, widgetId);
     }
 
     private void requestRefresh() {
@@ -171,20 +181,20 @@ public final class DetailsActivity extends Activity {
         Instant end = updatedAt > 0 ? Instant.ofEpochMilli(updatedAt) : Instant.now();
         body.removeAllViews();
 
-        if (preferences.togglVisible() && snapshot.toggl() != null) {
+        if (widgetSettings.togglVisible() && snapshot.toggl() != null) {
             addToggl(snapshot.toggl(), end);
         }
 
         View selection = null;
         int accountNumber = 0;
         for (UsageData.Account account : snapshot.accounts()) {
-            if (!preferences.serviceVisible(account.service())) {
+            if (!widgetSettings.accountVisible(account)) {
                 continue;
             }
 
             List<UsageData.Limit> limits = new ArrayList<>();
             for (UsageData.Limit limit : account.limits()) {
-                if (preferences.limitVisible(account, limit)) {
+                if (widgetSettings.limitVisible(account, limit)) {
                     limits.add(limit);
                 }
             }

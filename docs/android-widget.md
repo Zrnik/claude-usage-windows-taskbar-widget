@@ -3,9 +3,9 @@
 The widget displays Claude, Codex, and Antigravity usage from the running
 Windows widget or Linux daemon, plus month-to-date Toggl Track earnings
 when available. It saves display preferences on the phone. **Hide earnings** is on by default and
-hides the amount earned, monthly target, and progress toward that target,
-including the earnings chart. Service names, AI limits, and reset times
-stay visible.
+hides the amount earned, monthly target, and earnings chart. The
+home-screen widget still shows the monthly progress percentage and daily
+hours. AI limits and reset times stay visible.
 
 ## Pair a phone
 
@@ -74,10 +74,14 @@ controls where these amounts are displayed.
 
 ## Use the widget
 
-Choose the fixed **2 × 1**, **3 × 1**, or **4 × 1** strip. Each fits up to
-two limits per account. The charts show the remaining visible limits and
-accounts. To change the width of a pinned strip, remove it from the home
-screen and add the desired size.
+Choose the fixed **2 × 1**, **3 × 1**, or **4 × 1** strip. Each visible
+account gets a column with its selected limit bars. Open the Android app
+to configure each pinned widget independently. You can choose its
+accounts and limits and give each column a percentage of the strip.
+The launcher size determines the number of columns the widget can show.
+On Android 12 and newer, automatic columns share the available space.
+The widget adjusts the proportions to fill the strip when needed.
+Earlier Android versions use equal-width columns.
 
 Tap the widget once to refresh its data. Tap three times within one second
 to open the usage charts. Triple-tapping a limit scrolls to its chart.

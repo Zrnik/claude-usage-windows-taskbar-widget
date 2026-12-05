@@ -328,7 +328,17 @@ internal sealed class DaemonRuntime : IMobileUsageSource
             .OrderBy(day => day.Date)
             .Select(day => new MobileDayEarnings(day.Date, day.EarnedCzk))
             .ToList() ?? [];
-        return new MobileTogglUsage(usage.EarnedCzk, usage.TargetCzk, monthStart, days);
+
+        var now = DateTimeOffset.Now;
+        var today = usage.DailyBreakdown?.FirstOrDefault(day => day?.Date.LocalDateTime.Date == now.Date)?.Hours ?? 0;
+        double? todayHours = double.IsFinite(today) && today >= 0 ? today : null;
+        // The Plasma panel counts today as a full weekday.
+        var todayStart = new DateTimeOffset(now.Date, usage.MonthResetsAt.Offset);
+        var remainingWorkdays = usage.MonthResetsAt > now
+            ? Pace.CountWorkingDays(todayStart, usage.MonthResetsAt.AddDays(-1))
+            : 0;
+        var dailyTargetHours = Pace.RequiredTogglHoursPerDay(usage, remainingWorkdays) ?? 8.0;
+        return new MobileTogglUsage(usage.EarnedCzk, usage.TargetCzk, monthStart, days, todayHours, dailyTargetHours);
     }
 
     private static bool IsCurrentTogglMonth(TogglUsageData usage)
