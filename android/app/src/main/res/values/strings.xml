@@ -7,6 +7,17 @@
     <string name="widget_version">v%1$s</string>
     <string name="update_current">You’re up to date</string>
     <string name="update_no_android_release">No Android APK has been published on GitHub yet</string>
+    <string name="update_checking">Checking for updates…</string>
+    <string name="update_downloading">Starting update download…</string>
+    <string name="update_download_progress">Downloading update · %1$d%%</string>
+    <string name="update_verifying">Verifying the downloaded update…</string>
+    <string name="update_downloaded">Update downloaded</string>
+    <string name="update_installing">Preparing the Android installer…</string>
+    <string name="update_confirm_install">Confirm the update in Android</string>
+    <string name="update_installed">Update installed</string>
+    <string name="update_canceled">Update installation canceled</string>
+    <string name="update_install_failed">Android couldn’t install the update</string>
+    <string name="update_failed">Couldn’t update the app. Try again later.</string>
     <string name="widget_narrow_title">AI Usage 2 × 1</string>
     <string name="widget_standard_title">AI Usage 3 × 1</string>
     <string name="widget_wide_title">AI Usage 4 × 1</string>

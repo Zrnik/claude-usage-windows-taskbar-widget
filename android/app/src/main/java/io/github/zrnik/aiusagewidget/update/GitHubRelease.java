@@ -15,6 +15,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.TimeUnit;
+import java.util.function.IntConsumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -43,7 +44,7 @@ final class GitHubRelease {
             requireSuccess(connection, MAX_METADATA_BYTES);
             ByteArrayOutputStream metadata = new ByteArrayOutputStream();
             try (InputStream input = connection.getInputStream()) {
-                copy(input, metadata, MAX_METADATA_BYTES);
+                copy(input, metadata, MAX_METADATA_BYTES, null);
             }
             JSONObject release = new JSONObject(new String(metadata.toByteArray(), StandardCharsets.UTF_8));
             if (release.optBoolean("draft") || release.optBoolean("prerelease")) return null;
@@ -73,12 +74,12 @@ final class GitHubRelease {
         }
     }
 
-    void download(File file) throws IOException {
+    void download(File file, IntConsumer progress) throws IOException {
         HttpURLConnection connection = connect(downloadUrl, "application/octet-stream");
         try {
             requireSuccess(connection, size);
             try (InputStream input = connection.getInputStream(); OutputStream output = new FileOutputStream(file)) {
-                if (copy(input, output, size) != size) throw new IOException("Incomplete APK download");
+                if (copy(input, output, size, progress) != size) throw new IOException("Incomplete APK download");
             }
         } finally {
             connection.disconnect();
@@ -125,10 +126,13 @@ final class GitHubRelease {
         if (connection.getContentLengthLong() > limit) throw new IOException("Update response exceeds size limit");
     }
 
-    private static long copy(InputStream input, OutputStream output, long limit) throws IOException {
+    private static long copy(InputStream input, OutputStream output, long limit, IntConsumer progress)
+            throws IOException {
         byte[] buffer = new byte[32 * 1024];
         long total = 0;
         long start = System.nanoTime();
+        int lastPercent = 0;
+        if (progress != null) progress.accept(lastPercent);
         int count;
         while ((count = input.read(buffer)) != -1) {
             if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException("Update interrupted");
@@ -136,6 +140,13 @@ final class GitHubRelease {
             total += count;
             if (total > limit) throw new IOException("Update response exceeds size limit");
             output.write(buffer, 0, count);
+            if (progress != null) {
+                int percent = (int) (total * 100 / limit);
+                if (percent != lastPercent) {
+                    progress.accept(percent);
+                    lastPercent = percent;
+                }
+            }
         }
         return total;
     }
