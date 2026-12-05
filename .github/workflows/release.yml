@@ -27,7 +27,13 @@ jobs:
         with:
           dotnet-version: '8.0.x'
           cache: true
-          cache-dependency-path: ClaudeUsageWidget/ClaudeUsageWidget.csproj
+          cache-dependency-path: |
+            ClaudeUsageWidget/ClaudeUsageWidget.csproj
+            src/ClaudeUsageWidget.Mobile/ClaudeUsageWidget.Mobile.csproj
+
+      - name: Test Windows mobile TLS
+        if: matrix.rid == 'win-x64'
+        run: dotnet test tests/ClaudeUsageWidget.Tests/ClaudeUsageWidget.Tests.csproj -c Release --filter FullyQualifiedName~MobilePairingTlsTests
 
       - name: Extract version from tag
         id: version
@@ -44,8 +50,10 @@ jobs:
           dotnet publish ClaudeUsageWidget
           -c Release
           -r ${{ matrix.rid }}
-          --no-self-contained
+          --self-contained
           -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:EnableCompressionInSingleFile=true
           -p:Version=${{ steps.version.outputs.value }}
           -p:AssemblyVersion=${{ steps.version.outputs.value }}.0
           -p:FileVersion=${{ steps.version.outputs.value }}.0
@@ -73,7 +81,9 @@ jobs:
         with:
           dotnet-version: '8.0.x'
           cache: true
-          cache-dependency-path: src/ClaudeUsageWidget.LinuxDaemon/ClaudeUsageWidget.LinuxDaemon.csproj
+          cache-dependency-path: |
+            src/ClaudeUsageWidget.LinuxDaemon/ClaudeUsageWidget.LinuxDaemon.csproj
+            src/ClaudeUsageWidget.Mobile/ClaudeUsageWidget.Mobile.csproj
 
       - name: Install packaging tools
         run: sudo apt-get update && sudo apt-get install -y rpm

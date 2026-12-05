@@ -1,13 +1,20 @@
 package io.github.zrnik.aiusagewidget;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.appwidget.AppWidgetManager;
+import android.content.ActivityNotFoundException;
+import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.graphics.Insets;
 import android.graphics.Typeface;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.text.InputType;
 import android.view.View;
 import android.view.WindowInsets;
@@ -20,21 +27,40 @@ import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import com.journeyapps.barcodescanner.ScanIntentResult;
+import com.journeyapps.barcodescanner.ScanOptions;
+
+import java.net.URISyntaxException;
+import java.time.format.DateTimeParseException;
 import java.util.List;
+
+import org.json.JSONException;
 
 import io.github.zrnik.aiusagewidget.update.ApkUpdater;
 
 public final class MainActivity extends Activity {
+    private static final int REQUEST_CAMERA = 1;
+    private static final int REQUEST_PAIR = 2;
     private WidgetPreferences preferences;
     private LinearLayout limitList;
     private TextView status;
     private EditText endpoint;
     private EditText token;
+    private TextView connectionSummary;
+    private Button pairButton;
+    private Button refreshButton;
+    private Button manualButton;
+    private LinearLayout manualFields;
     private final SharedPreferences.OnSharedPreferenceChangeListener refreshListener = (storage, key) -> {
         if (WidgetPreferences.SNAPSHOT.equals(key)) {
             showLimits();
         }
         if (WidgetPreferences.UPDATED_AT.equals(key) || WidgetPreferences.ERROR.equals(key)) {
+            showStatus();
+        }
+        if (WidgetPreferences.CONNECTION_REVISION.equals(key)) {
+            showConnection();
+            showLimits();
             showStatus();
         }
     };
@@ -68,19 +94,36 @@ public final class MainActivity extends Activity {
         content.addView(title);
 
         addHeading(content, R.string.connection_heading);
-        WidgetPreferences.Connection connection = preferences.connection();
-        endpoint = addField(content, R.string.daemon_url, R.string.daemon_url_hint,
-                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI, connection.endpoint());
-        token = addField(content, R.string.daemon_token, R.string.daemon_token_hint,
-                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD, connection.token());
+        connectionSummary = new TextView(this);
+        content.addView(connectionSummary);
+        pairButton = new Button(this);
+        pairButton.setOnClickListener(view -> startPairing());
+        content.addView(pairButton);
 
-        Button save = new Button(this);
-        save.setText(R.string.save_refresh);
-        save.setOnClickListener(view -> saveConnection());
-        content.addView(save);
+        refreshButton = new Button(this);
+        refreshButton.setText(R.string.refresh);
+        refreshButton.setOnClickListener(view -> requestRefresh());
+        content.addView(refreshButton);
         status = new TextView(this);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         content.addView(status);
+
+        manualButton = new Button(this);
+        manualButton.setText(R.string.manual_connection);
+        manualButton.setOnClickListener(view -> manualFields.setVisibility(
+                manualFields.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
+        content.addView(manualButton);
+        manualFields = verticalLayout();
+        manualFields.setVisibility(View.GONE);
+        content.addView(manualFields);
+        endpoint = addField(manualFields, R.string.daemon_url, R.string.daemon_url_hint,
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI, "");
+        token = addField(manualFields, R.string.daemon_token, R.string.daemon_token_hint,
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD, "");
+        Button save = new Button(this);
+        save.setText(R.string.save_refresh);
+        save.setOnClickListener(view -> saveConnection());
+        manualFields.addView(save);
 
         AppWidgetManager manager = getSystemService(AppWidgetManager.class);
         if (manager.isRequestPinAppWidgetSupported()) {
@@ -134,6 +177,7 @@ public final class MainActivity extends Activity {
         super.onStart();
         RefreshJob.syncPeriodicSchedule(this);
         preferences.storage.registerOnSharedPreferenceChangeListener(refreshListener);
+        showConnection();
         showLimits();
         showStatus();
     }
@@ -170,10 +214,135 @@ public final class MainActivity extends Activity {
                 .show();
     }
 
+    private void startPairing() {
+        if (!DaemonHttps.tailscaleInstalled(this)) {
+            showPairingError(R.string.pairing_tailscale_required);
+        } else if (!getPackageManager().hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) {
+            showPairingError(R.string.pairing_no_camera);
+        } else if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[] { Manifest.permission.CAMERA }, REQUEST_CAMERA);
+        } else {
+            scanPairingQr();
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grants) {
+        super.onRequestPermissionsResult(requestCode, permissions, grants);
+        if (requestCode == REQUEST_CAMERA) {
+            if (grants.length > 0 && grants[0] == PackageManager.PERMISSION_GRANTED) {
+                scanPairingQr();
+            } else {
+                showPairingError(R.string.pairing_camera_denied);
+            }
+        }
+    }
+
+    private void scanPairingQr() {
+        ScanOptions options = new ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                .setBeepEnabled(false).setBarcodeImageEnabled(false).setOrientationLocked(false)
+                .setPrompt(getString(R.string.pairing_scan_prompt));
+        startActivityForResult(options.createScanIntent(this), REQUEST_PAIR);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQUEST_PAIR || resultCode != RESULT_OK || data == null) {
+            return;
+        }
+        ScanIntentResult scan = ScanIntentResult.parseActivityResult(resultCode, data);
+        if (scan.getContents() == null) {
+            return;
+        }
+        PairingInvite invite;
+        try {
+            invite = PairingInvite.parse(scan.getContents());
+        } catch (JSONException | URISyntaxException | DateTimeParseException invalidQr) {
+            showPairingError(R.string.pairing_invalid);
+            return;
+        }
+
+        Context context = getApplicationContext();
+        long revision = preferences.connection().revision();
+        pairButton.setEnabled(false);
+        pairButton.setText(R.string.pairing_in_progress);
+        manualButton.setEnabled(false);
+        manualFields.setVisibility(View.GONE);
+        new Thread(() -> {
+            PairingClient.Result result = PairingClient.pair(context, invite);
+            runOnUiThread(() -> {
+                boolean paired = result.error() == 0 && revision == preferences.connection().revision();
+                if (paired) {
+                    preferences.savePairing(invite, result.token());
+                    RefreshJob.syncPeriodicSchedule(context);
+                    UsageWidget.updateAll(context);
+                    requestRefresh();
+                }
+                if (!isFinishing() && !isDestroyed()) {
+                    pairButton.setEnabled(true);
+                    manualButton.setEnabled(true);
+                    showConnection();
+                    if (result.error() != 0) {
+                        showPairingError(result.error());
+                    }
+                }
+            });
+        }, "daemon-pairing").start();
+    }
+
+    private void showPairingError(int message) {
+        AlertDialog.Builder dialog = new AlertDialog.Builder(this)
+                .setTitle(R.string.pairing_title).setMessage(message)
+                .setNegativeButton(android.R.string.cancel, null);
+        if (message == R.string.pairing_tailscale_required) {
+            dialog.setPositiveButton(R.string.pairing_install_tailscale, (ignored, which) -> openSettingsLink(
+                    new Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id="
+                            + DaemonHttps.TAILSCALE_PACKAGE))));
+        } else if (message == R.string.pairing_tailscale_offline || message == R.string.pairing_tailscale_denied
+                || message == R.string.pairing_tailscale_unreachable) {
+            dialog.setPositiveButton(R.string.pairing_open_tailscale, (ignored, which) ->
+                    openSettingsLink(getPackageManager().getLaunchIntentForPackage(DaemonHttps.TAILSCALE_PACKAGE)));
+        } else if (message == R.string.pairing_camera_denied) {
+            dialog.setPositiveButton(R.string.open_settings, (ignored, which) -> openSettingsLink(
+                    new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))));
+        }
+        dialog.show();
+    }
+
+    private void openSettingsLink(Intent intent) {
+        try {
+            if (intent != null) {
+                startActivity(intent);
+                return;
+            }
+        } catch (ActivityNotFoundException unavailable) {
+            // An Android build without a handler can still display the pairing instructions.
+        }
+        Toast.makeText(this, R.string.pairing_app_unavailable, Toast.LENGTH_LONG).show();
+    }
+
+    private void showConnection() {
+        WidgetPreferences.Connection connection = preferences.connection();
+        if (pairButton.isEnabled()) {
+            pairButton.setText(connection.isPaired() ? R.string.pairing_again : R.string.pairing_scan);
+        }
+        connectionSummary.setVisibility(connection.isConfigured() ? View.VISIBLE : View.GONE);
+        if (connection.isConfigured()) {
+            int mode = connection.isPaired()
+                    ? (connection.tailscale() ? R.string.connection_tailscale : R.string.connection_direct)
+                    : R.string.connection_manual;
+            connectionSummary.setText(getString(mode, connection.endpoint()));
+        }
+        refreshButton.setVisibility(connection.isConfigured() ? View.VISIBLE : View.GONE);
+        endpoint.setText(connection.isPaired() ? "" : connection.endpoint());
+        token.setText(connection.isPaired() ? "" : connection.token());
+    }
+
     private void saveConnection() {
         String url = endpoint.getText().toString().trim();
         String bearer = token.getText().toString().trim();
-        if (!url.isEmpty() || !bearer.isEmpty()) {
+        if (preferences.connection().isPaired() || !url.isEmpty() || !bearer.isEmpty()) {
             if (!WidgetPreferences.validEndpoint(url)) {
                 endpoint.setError(getString(R.string.connection_url_error));
                 endpoint.requestFocus();
@@ -193,10 +362,14 @@ public final class MainActivity extends Activity {
         showLimits();
         showStatus();
         if (!url.isEmpty()) {
-            boolean queued = RefreshJob.schedule(this, true);
-            Toast.makeText(this, queued ? R.string.refresh_requested : R.string.refresh_failed, Toast.LENGTH_SHORT)
-                    .show();
+            requestRefresh();
         }
+    }
+
+    private void requestRefresh() {
+        boolean queued = RefreshJob.schedule(this, true);
+        Toast.makeText(this, queued ? R.string.refresh_requested : R.string.refresh_failed, Toast.LENGTH_SHORT)
+                .show();
     }
 
     private void showStatus() {

@@ -11,6 +11,8 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "ClaudeUsageWidget.LinuxDaem
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "ClaudeUsageWidget.Tests", "tests\ClaudeUsageWidget.Tests\ClaudeUsageWidget.Tests.csproj", "{525CB837-6129-447D-BC96-75CBC489ACFE}"
 EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "ClaudeUsageWidget.Mobile", "src\ClaudeUsageWidget.Mobile\ClaudeUsageWidget.Mobile.csproj", "{561194D7-8180-4FF7-B2E1-8DBA4F29B07A}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|x64 = Debug|x64
@@ -55,5 +57,13 @@ Global
 		{525CB837-6129-447D-BC96-75CBC489ACFE}.Debug|ARM64.Build.0 = Debug|Any CPU
 		{525CB837-6129-447D-BC96-75CBC489ACFE}.Release|ARM64.ActiveCfg = Release|Any CPU
 		{525CB837-6129-447D-BC96-75CBC489ACFE}.Release|ARM64.Build.0 = Release|Any CPU
+		{561194D7-8180-4FF7-B2E1-8DBA4F29B07A}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{561194D7-8180-4FF7-B2E1-8DBA4F29B07A}.Debug|x64.Build.0 = Debug|Any CPU
+		{561194D7-8180-4FF7-B2E1-8DBA4F29B07A}.Release|x64.ActiveCfg = Release|Any CPU
+		{561194D7-8180-4FF7-B2E1-8DBA4F29B07A}.Release|x64.Build.0 = Release|Any CPU
+		{561194D7-8180-4FF7-B2E1-8DBA4F29B07A}.Debug|ARM64.ActiveCfg = Debug|Any CPU
+		{561194D7-8180-4FF7-B2E1-8DBA4F29B07A}.Debug|ARM64.Build.0 = Debug|Any CPU
+		{561194D7-8180-4FF7-B2E1-8DBA4F29B07A}.Release|ARM64.ActiveCfg = Release|Any CPU
+		{561194D7-8180-4FF7-B2E1-8DBA4F29B07A}.Release|ARM64.Build.0 = Release|Any CPU
 	EndGlobalSection
 EndGlobal

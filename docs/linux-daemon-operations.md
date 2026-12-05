@@ -5,6 +5,14 @@ The AI Usage Widget daemon selects the first free local endpoint in
 `/health` response, so another application using one port in this range does
 not prevent the widget from starting.
 
+QR pairing starts a separate HTTPS listener on TCP port `43197`. The
+mobile listener serves pairing requests and usage data. Plasma manages
+invitations and paired devices through the loopback daemon. If the mobile
+port is occupied, Plasma reports the conflict and the desktop widget can
+still use its loopback endpoint. The daemon stores its HTTPS certificate
+and paired device information in `mobile/pairing.json` under its XDG
+configuration directory.
+
 The Debian package enables the user service at login and reloads, resets, and
 restarts it during package upgrades, and also restarts
 `plasma-plasmashell.service` when active so `plasmashell` drops cached QML types

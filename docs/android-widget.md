@@ -1,13 +1,37 @@
 # Android widget
 
-The widget displays Claude, Codex, and Antigravity usage from a running Linux
-daemon, plus month-to-date Toggl Track earnings when available. It saves
-display preferences on the phone. **Hide earnings** is on by default and
+The widget displays Claude, Codex, and Antigravity usage from the running
+Windows widget or Linux daemon, plus month-to-date Toggl Track earnings
+when available. It saves display preferences on the phone. **Hide earnings** is on by default and
 hides the amount earned, monthly target, and progress toward that target,
 including the earnings chart. Service names, AI limits, and reset times
 stay visible.
 
-## Set up the Linux host
+## Pair a phone
+
+1. Install Tailscale and `ClaudeUsageWidget-android.apk` on the phone.
+2. On Windows, right-click the taskbar widget, open **Settings**, and select
+   **Mobile pairing…**. On Linux, select **Mobile Pairing** in Plasma settings.
+3. Choose **Tailscale** or **Direct IP**, then generate a QR code. For
+   Tailscale, connect both devices to the same tailnet and allow the phone
+   to reach the desktop on TCP port `43197`. For Direct IP, use a
+   reachable host IP. If the phone connects through a router's public IP,
+   forward TCP port `43197` to the desktop. On Windows, allow the widget
+   through Windows Firewall for the network that the phone uses.
+4. Open AI Usage Widget on the phone and scan the QR code. Tailscale mode
+   checks the VPN route and completes pairing only if the desktop is
+   reachable through it. Direct IP mode can pair with Tailscale disconnected.
+5. Add one of the three widget sizes from the app or the launcher.
+
+The QR code expires in five minutes and can pair one device. The phone pins
+the desktop's HTTPS certificate from the code. Each phone gets its own
+credential. Remove a phone in the pairing settings to revoke its access to new
+data, or generate a new QR code to pair it again.
+
+Use the app to change the visible services and limit filters. Turn off
+**Hide earnings** to show the Toggl amounts and monthly progress.
+
+## Existing manual connections on Linux
 
 Connect the host and Android device to the same Tailscale network. Install
 a daemon build with the mobile usage API, then create its dedicated token
@@ -48,14 +72,7 @@ Track is configured on the Linux host, it also includes the current month's
 daily earnings totals and target. The phone's **Hide earnings** switch
 controls where these amounts are displayed.
 
-## Set up the phone
-
-1. Install `ClaudeUsageWidget-android.apk` from the project's releases.
-2. Open AI Usage Widget and enter the HTTPS URL and the 64-character token.
-3. Use **Add to home screen** in the app if your launcher supports it, or
-   choose a widget directly from the home screen's widget picker.
-4. Use the app to change the visible services and limit filters. Turn off
-   **Hide earnings** to show the Toggl amounts and monthly progress.
+## Use the widget
 
 Choose the fixed **2 × 1**, **3 × 1**, or **4 × 1** strip. Each fits up to
 two limits per account. The charts show the remaining visible limits and

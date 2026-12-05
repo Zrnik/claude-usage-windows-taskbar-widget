@@ -87,6 +87,12 @@ public partial class SettingsWindow : Window
         CloseButton.Click += (_, _) => SafeClose();
     }
 
+    private void OpenMobilePairing(object sender, RoutedEventArgs e)
+    {
+        var dialog = new MobilePairingWindow(((App)Application.Current).MobilePairing) { Owner = this, Icon = Icon };
+        dialog.ShowDialog();
+    }
+
     private void SaveVisibility()
     {
         var settings = SettingsStore.Instance;

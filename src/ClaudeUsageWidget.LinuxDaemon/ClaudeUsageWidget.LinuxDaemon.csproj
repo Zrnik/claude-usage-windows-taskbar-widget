@@ -10,6 +10,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\ClaudeUsageWidget.Core\ClaudeUsageWidget.Core.csproj" />
+    <ProjectReference Include="..\ClaudeUsageWidget.Mobile\ClaudeUsageWidget.Mobile.csproj" />
   </ItemGroup>
 
 </Project>

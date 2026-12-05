@@ -5,22 +5,25 @@ using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using ClaudeUsageWidget.Mobile;
 using ClaudeUsageWidgetProvider;
 
 var mobileToken = Environment.GetEnvironmentVariable("AI_USAGE_WIDGET_MOBILE_TOKEN");
-if (mobileToken is not null && !MobileUsageApi.IsValidToken(mobileToken))
+if (mobileToken is not null && !MobileRequest.IsValidToken(mobileToken))
 {
     Console.Error.WriteLine("Mobile usage API disabled: AI_USAGE_WIDGET_MOBILE_TOKEN must be 64 hexadecimal characters.");
     mobileToken = null;
 }
 
 var runtime = new DaemonRuntime();
+await using var pairing = new MobilePairingService(Path.Combine(XdgPaths.ConfigDir, "mobile"),
+    runtime, Console.Error.WriteLine);
 WebApplication? app = null;
 var port = 0;
 
 foreach (var candidatePort in DaemonRuntime.GetCandidatePorts())
 {
-    var candidate = BuildApplication(candidatePort, runtime);
+    var candidate = BuildApplication(candidatePort, runtime, pairing);
     try
     {
         // Bind before doing potentially slow remote refreshes. If another local
@@ -43,11 +46,19 @@ if (app is null)
 }
 
 await using var mobileApp = await MobileUsageApi.TryStartAsync(runtime, mobileToken);
-await runtime.StartAsync(port, mobileApp is not null);
+try
+{
+    await pairing.StartExistingAsync();
+}
+catch (MobilePairingException ex)
+{
+    Console.Error.WriteLine(ex.Message);
+}
+await runtime.StartAsync(port, () => mobileApp is not null || pairing.HasActiveDevices);
 await app.WaitForShutdownAsync();
 return 0;
 
-static WebApplication BuildApplication(int port, DaemonRuntime runtime)
+static WebApplication BuildApplication(int port, DaemonRuntime runtime, MobilePairingService pairing)
 {
     var builder = WebApplication.CreateSlimBuilder();
     builder.WebHost.UseUrls($"http://127.0.0.1:{port}");
@@ -93,6 +104,7 @@ static WebApplication BuildApplication(int port, DaemonRuntime runtime)
     app.MapGet("/projects/jira", FetchJiraProjectsAsync);
     app.MapGet("/users/jira", FetchJiraUsersAsync);
     app.MapGet("/runtime/port", () => Results.Text(port.ToString()));
+    pairing.MapAdminRoutes(app);
 
     return app;
 }
@@ -136,7 +148,7 @@ static async Task<IResult> FetchJiraUsersAsync()
     }
 }
 
-internal sealed class DaemonRuntime
+internal sealed class DaemonRuntime : IMobileUsageSource
 {
     public const int AddressInUseExitCode = 78;
     private const int MobileHistoryDays = 14;
@@ -163,7 +175,7 @@ internal sealed class DaemonRuntime
     private TogglUsageData? _togglUsage;
     private JiraUsageData? _jiraUsage;
     private DateTimeOffset _startedAt = DateTimeOffset.UtcNow;
-    private bool _mobileUsageEnabled;
+    private Func<bool> _mobileUsageEnabled = static () => false;
     private long _stateVersion;
     private Timer? _claudeTimer;
     private Timer? _togglJiraTimer;
@@ -208,7 +220,7 @@ internal sealed class DaemonRuntime
         return Results.Json(new { error = message }, DaemonRuntime.JsonOptions, statusCode: StatusCodes.Status502BadGateway);
     }
 
-    public async Task StartAsync(int port, bool mobileUsageEnabled)
+    public async Task StartAsync(int port, Func<bool> mobileUsageEnabled)
     {
         _mobileUsageEnabled = mobileUsageEnabled;
         Directory.CreateDirectory(XdgPaths.RuntimeDir);
@@ -248,7 +260,13 @@ internal sealed class DaemonRuntime
         }
     }
 
-    public MobileUsageSnapshot GetMobileUsage(byte[] token)
+    public Task<MobileUsageSnapshot> GetUsageAsync(byte[] token, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(GetMobileUsage(token));
+    }
+
+    private MobileUsageSnapshot GetMobileUsage(byte[] token)
     {
         lock (_lock)
         {
@@ -356,6 +374,8 @@ internal sealed class DaemonRuntime
         lock (_lock) _stateVersion++;
     }
 
+    public void OnDevicePaired() => _ = SafeRefresh(() => RefreshClaudeCodexAsync(force: false));
+
     public void RefreshAfterSettingsChange(SettingsSnapshot previous)
     {
         var current = SettingsStore.Instance.ToSnapshot();
@@ -451,7 +471,7 @@ internal sealed class DaemonRuntime
                 var (client, previous) = snapshot[i];
                 if (targetService.HasValue && client.AccountService != targetService.Value)
                     continue;
-                if (!targetService.HasValue && !_mobileUsageEnabled && !IsServiceShown(client.AccountService, settings))
+                if (!targetService.HasValue && !_mobileUsageEnabled() && !IsServiceShown(client.AccountService, settings))
                     continue;
 
                 var usage = await client.GetUsageAsync(force);

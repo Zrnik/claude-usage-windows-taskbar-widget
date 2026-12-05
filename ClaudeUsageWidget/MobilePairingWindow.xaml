@@ -1,0 +1,90 @@
+<Window x:Class="ClaudeUsageWidgetProvider.MobilePairingWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:ClassModifier="internal"
+        Title="Mobile pairing" Width="450" MaxHeight="740" SizeToContent="Height"
+        ResizeMode="NoResize" ShowInTaskbar="False" WindowStartupLocation="CenterOwner">
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel>
+                <GroupBox x:Name="PairingControls" Header="Pair a phone" IsEnabled="False">
+                    <StackPanel Margin="10,6,10,10">
+                        <Label x:Name="ConnectionLabel" Content="Co_nnection"
+                               Target="{Binding ElementName=ConnectionMode}" Padding="0,0,0,4"/>
+                        <ComboBox x:Name="ConnectionMode" SelectedIndex="0"
+                                  AutomationProperties.LabeledBy="{Binding ElementName=ConnectionLabel}">
+                            <ComboBoxItem Content="Tailscale"/>
+                            <ComboBoxItem Content="Direct IP"/>
+                        </ComboBox>
+                        <TextBlock x:Name="TailscaleAddress" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                        <StackPanel x:Name="DirectAddressPanel" Margin="0,8,0,0" Visibility="Collapsed">
+                            <Label x:Name="DirectAddressLabel" Content="Direct _IPv4 address"
+                                   Target="{Binding ElementName=DirectAddress}" Padding="0,0,0,4"/>
+                            <ComboBox x:Name="DirectAddress" IsEditable="True" IsTextSearchEnabled="False"
+                                      AutomationProperties.LabeledBy="{Binding ElementName=DirectAddressLabel}"/>
+                            <TextBlock Text="Select or enter an IPv4 address your phone can reach. For internet access, forward TCP port 43197 to this computer."
+                                       TextWrapping="Wrap" Margin="0,6,0,0"/>
+                        </StackPanel>
+                        <TextBlock Text="If Windows Firewall blocks the connection, allow inbound TCP port 43197 on the network you use to pair."
+                                   TextWrapping="Wrap" Margin="0,8,0,0"/>
+                        <Button x:Name="CreateCodeButton" Content="_Create pairing code" Click="CreateCode"
+                                HorizontalAlignment="Left" Padding="10,4" Margin="0,10,0,0" IsEnabled="False"/>
+                    </StackPanel>
+                </GroupBox>
+
+                <StackPanel x:Name="InvitationPanel" Margin="0,12,0,0" Visibility="Collapsed">
+                    <TextBlock x:Name="InvitationStatus" AutomationProperties.LiveSetting="Polite"/>
+                    <Image x:Name="InvitationCode" Width="240" Height="240" Margin="0,4"
+                           RenderOptions.BitmapScalingMode="NearestNeighbor"
+                           AutomationProperties.Name="Mobile pairing QR code"/>
+                    <TextBlock x:Name="InvitationEndpoint" TextWrapping="Wrap"/>
+                    <TextBlock x:Name="InvitationExpiry"/>
+                </StackPanel>
+
+                <GroupBox x:Name="DevicesGroup" Header="Paired devices" Margin="0,12,0,0" Visibility="Collapsed">
+                    <StackPanel Margin="10,6,10,10">
+                        <TextBlock x:Name="NoDevicesText" Text="No paired devices"/>
+                        <ListBox x:Name="DeviceList" MaxHeight="144" Visibility="Collapsed"
+                                 AutomationProperties.Name="Paired devices"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Margin="0,2">
+                                        <TextBlock Text="{Binding Name}" TextWrapping="Wrap" FontWeight="SemiBold"/>
+                                        <TextBlock>
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Text" Value="Direct IP"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Mode}" Value="tailscale">
+                                                            <Setter Property="Text" Value="Tailscale"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                        <Button x:Name="RevokeButton" Content="_Revoke access" Click="RevokeDevice"
+                                HorizontalAlignment="Left" Padding="10,4" Margin="0,8,0,0"
+                                Visibility="Collapsed" IsEnabled="False"/>
+                    </StackPanel>
+                </GroupBox>
+
+                <TextBlock x:Name="OperationStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                <TextBlock x:Name="RefreshStatus" Text="Loading mobile pairing…" Margin="0,8,0,0"
+                           TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+            </StackPanel>
+        </ScrollViewer>
+
+        <Button Grid.Row="1" Content="Close" IsCancel="True"
+                HorizontalAlignment="Right" MinWidth="72" Padding="10,4" Margin="0,12,0,0"/>
+    </Grid>
+</Window>
