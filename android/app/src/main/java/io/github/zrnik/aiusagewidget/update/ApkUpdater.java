@@ -23,6 +23,7 @@ import android.util.Log;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.File;
@@ -38,6 +39,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import io.github.zrnik.aiusagewidget.BuildConfig;
 import io.github.zrnik.aiusagewidget.R;
 
 public final class ApkUpdater {
@@ -59,6 +61,10 @@ public final class ApkUpdater {
 
     public static void addSettings(Activity activity, LinearLayout layout) {
         Context app = activity.getApplicationContext();
+        TextView version = new TextView(activity);
+        version.setText(activity.getString(R.string.installed_version, BuildConfig.VERSION_NAME));
+        layout.addView(version);
+
         Button check = new Button(activity);
         if (!releaseBuild(app)) {
             check.setText(R.string.update_release_build_required);

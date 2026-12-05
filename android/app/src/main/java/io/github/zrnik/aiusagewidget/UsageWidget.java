@@ -243,6 +243,10 @@ public class UsageWidget extends AppWidgetProvider {
         views.setOnClickPendingIntent(R.id.widget_empty, tap);
         views.setOnClickPendingIntent(R.id.widget_status, tap);
         views.setOnClickPendingIntent(R.id.widget_more, tap);
+        views.setOnClickPendingIntent(R.id.widget_version, tap);
+        views.setTextViewText(R.id.widget_version, context.getString(R.string.widget_version, BuildConfig.VERSION_NAME));
+        views.setContentDescription(R.id.widget_version,
+                context.getString(R.string.installed_version, BuildConfig.VERSION_NAME));
         WidgetStrip.render(context, views, columns, id, capacity, launcherWidth);
         setStatusViews(context, preferences, views, configured);
         return views;
