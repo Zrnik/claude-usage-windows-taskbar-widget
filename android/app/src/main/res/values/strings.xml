@@ -3,6 +3,8 @@
     <string name="update_release_build_required">Updates require a release build</string>
     <string name="update_automatic">Install updates automatically</string>
     <string name="update_check">Check for updates</string>
+    <string name="installed_version">Installed version %1$s</string>
+    <string name="widget_version">v%1$s</string>
     <string name="update_current">You’re up to date</string>
     <string name="update_no_android_release">No Android APK has been published on GitHub yet</string>
     <string name="widget_narrow_title">AI Usage 2 × 1</string>
