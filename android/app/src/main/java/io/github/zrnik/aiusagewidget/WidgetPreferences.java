@@ -134,7 +134,7 @@ final class WidgetPreferences {
         storage.edit().putBoolean(limitKey(account, limit), visible).apply();
     }
 
-    private String limitKey(UsageData.Account account, UsageData.Limit limit) {
+    static String limitKey(UsageData.Account account, UsageData.Limit limit) {
         return "limit:" + account.service().key + ":" + account.id().length()
                 + ":" + account.id() + ":" + limit.label();
     }

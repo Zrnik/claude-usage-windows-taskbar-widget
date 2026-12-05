@@ -1,0 +1,28 @@
+<resources>
+    <dimen name="widget_inset">2dp</dimen>
+    <dimen name="widget_overflow_width">24dp</dimen>
+
+    <style name="WidgetBarFill" parent="@android:style/Widget.ProgressBar.Horizontal">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:importantForAccessibility">no</item>
+        <item name="android:minHeight">0dp</item>
+        <item name="android:maxHeight">200dp</item>
+        <item name="android:progressDrawable">@drawable/widget_bar_fill</item>
+        <item name="android:visibility">gone</item>
+    </style>
+
+    <string name="widget_bar_text">%1$s  %2$s</string>
+    <string name="widget_bar_reset_minutes">%1$dm</string>
+    <string name="widget_bar_reset_hours">%1$dh %2$dm</string>
+    <string name="widget_bar_reset_days">%1$dd %2$dh</string>
+    <string name="widget_bar_reset_now">now</string>
+    <string name="widget_bar_hours">%1$sh</string>
+    <string name="widget_bar_daily_need">need %1$s</string>
+    <string name="widget_bar_toggl_month">Toggl monthly</string>
+    <string name="widget_bar_toggl_today">Toggl today</string>
+    <string name="widget_bar_toggl_amount">%1$s Kč</string>
+    <string name="widget_bar_toggl_amount_goal">%1$s/%2$s Kč</string>
+    <string name="widget_bar_short_error">Error</string>
+    <string name="widget_bar_empty">—</string>
+</resources>

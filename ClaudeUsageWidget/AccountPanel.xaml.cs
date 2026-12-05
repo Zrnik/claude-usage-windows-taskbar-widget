@@ -158,16 +158,14 @@ public partial class AccountPanel : UserControl
 
         // Compute pace info (same formula as PopupWindow)
         var now = DateTimeOffset.Now;
-        int wdTotal = Pace.CountWorkingDays(data.MonthStart, data.MonthResetsAt.AddDays(-1));
-        int wdRemainingDisplay = (int)Math.Ceiling(Pace.WorkingDaysRemainingFractional(now, data.MonthResetsAt));
         double wdRemainingFractional = Pace.WorkingDaysRemainingFractional(now, data.MonthResetsAt);
+        int wdRemainingDisplay = (int)Math.Ceiling(wdRemainingFractional);
         double remaining = Math.Max(0, data.TargetCzk - data.EarnedCzk);
-        double impliedRate = (wdTotal > 0 && data.TargetCzk > 0) ? data.TargetCzk / (wdTotal * 8.0) : 0;
-        double reqHoursPerDay = (impliedRate > 0 && wdRemainingFractional > 0) ? remaining / (impliedRate * wdRemainingFractional) : 0;
+        double reqHoursPerDay = Pace.RequiredTogglHoursPerDay(data, wdRemainingFractional) ?? 0;
 
         // Today's progress bar — actual hours worked today vs the ideal hours/day computed above.
         double todayHours = 0;
-        var todayDateLocal = DateTimeOffset.Now.Date;
+        var todayDateLocal = now.Date;
         foreach (var day in data.DailyBreakdown)
             if (day.Date.Date == todayDateLocal) { todayHours = day.Hours; break; }
         double todayTarget = reqHoursPerDay > 0 ? reqHoursPerDay : 8.0;

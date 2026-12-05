@@ -29,6 +29,12 @@
         </activity>
         <activity android:name=".DetailsActivity" android:exported="false"
             android:label="@string/details_title" android:launchMode="singleTop" />
+        <activity android:name=".WidgetSettingsActivity" android:exported="true"
+            android:label="@string/configure_widgets">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
         <activity android:name="com.journeyapps.barcodescanner.CaptureActivity"
             android:exported="false" />
         <receiver android:name=".UsageWidget" android:exported="false"

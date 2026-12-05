@@ -46,7 +46,8 @@ final class UsageData {
     record Sample(Instant timestamp, Map<String, Double> limits) {}
     record Account(String id, Service service, boolean hasError, List<Limit> limits, List<Sample> history) {}
     record DayEarnings(LocalDate date, double earnedCzk) {}
-    record Toggl(double earnedCzk, double targetCzk, LocalDate monthStart, List<DayEarnings> dailyBreakdown) {}
+    record Toggl(double earnedCzk, double targetCzk, LocalDate monthStart, List<DayEarnings> dailyBreakdown,
+                 Double todayHours, Double dailyTargetHours) {}
     record Snapshot(List<Account> accounts, Toggl toggl) {}
 
     static Snapshot parse(String json, boolean includeHistory) throws JSONException {
@@ -156,7 +157,16 @@ final class UsageData {
             }
             daily.sort(Comparator.comparing(DayEarnings::date));
         }
-        return new Toggl(earnedCzk, targetCzk, monthStart, Collections.unmodifiableList(daily));
+        return new Toggl(earnedCzk, targetCzk, monthStart, Collections.unmodifiableList(daily),
+                parseHours(toggl, "todayHours"), parseHours(toggl, "dailyTargetHours"));
+    }
+
+    private static Double parseHours(JSONObject toggl, String field) {
+        if (!(toggl.opt(field) instanceof Number number)) {
+            return null;
+        }
+        double hours = number.doubleValue();
+        return Double.isFinite(hours) && hours >= 0 ? hours : null;
     }
 
     private static LocalDate parseDate(String date) {

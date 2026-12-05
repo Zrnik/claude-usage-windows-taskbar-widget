@@ -7,19 +7,28 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
 import android.os.SystemClock;
 import android.text.format.DateUtils;
+import android.util.SizeF;
 import android.view.View;
 import android.widget.RemoteViews;
 import android.widget.Toast;
 
+import androidx.annotation.RequiresApi;
+import androidx.core.os.BundleCompat;
+
 import java.time.Duration;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 public class UsageWidget extends AppWidgetProvider {
     private static final String ACTION_TAP = BuildConfig.APPLICATION_ID + ".TAP";
     private static final long TAP_WINDOW_MILLIS = 1_000;
     private static final long STALE_AFTER_MILLIS = Duration.ofHours(1).toMillis();
+    private static final int MAX_REMOTE_VIEWS_SIZES = 16;
     private static int widgetId = AppWidgetManager.INVALID_APPWIDGET_ID;
     private static int tapCount;
     private static long firstTap;
@@ -63,6 +72,18 @@ public class UsageWidget extends AppWidgetProvider {
     }
 
     @Override
+    public void onDeleted(Context context, int[] ids) {
+        for (int id : ids) {
+            WidgetSettings.clear(context, id);
+        }
+    }
+
+    @Override
+    public void onAppWidgetOptionsChanged(Context context, AppWidgetManager manager, int id, Bundle options) {
+        updateWidget(context, id);
+    }
+
+    @Override
     public void onReceive(Context context, Intent intent) {
         super.onReceive(context, intent);
         String action = intent.getAction();
@@ -89,6 +110,7 @@ public class UsageWidget extends AppWidgetProvider {
             tapCount = 0;
             context.startActivity(new Intent(context, DetailsActivity.class)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, tappedWidget)
                     .putExtra(DetailsActivity.EXTRA_ACCOUNT_ID,
                             tap.getStringExtra(DetailsActivity.EXTRA_ACCOUNT_ID))
                     .putExtra(DetailsActivity.EXTRA_LIMIT_KEY,
@@ -99,19 +121,72 @@ public class UsageWidget extends AppWidgetProvider {
     static void updateAll(Context context) {
         AppWidgetManager manager = AppWidgetManager.getInstance(context);
         WidgetPreferences preferences = new WidgetPreferences(context);
-        List<WidgetStrip.Column> columns = null;
+        UsageData.Snapshot snapshot = null;
         for (Size size : Size.values()) {
             int[] ids = manager.getAppWidgetIds(size.component(context));
             if (ids.length == 0) {
                 continue;
             }
-            if (columns == null) {
-                columns = WidgetStrip.columns(context, preferences);
+            if (snapshot == null) {
+                snapshot = preferences.snapshot();
             }
             for (int id : ids) {
-                manager.updateAppWidget(id, widgetViews(context, preferences, columns, id, size.columns));
+                renderWidget(context, manager, preferences, snapshot, id, size.columns);
             }
         }
+    }
+
+    static void updateWidget(Context context, int id) {
+        AppWidgetManager manager = AppWidgetManager.getInstance(context);
+        var info = manager.getAppWidgetInfo(id);
+        if (info == null) {
+            return;
+        }
+        for (Size size : Size.values()) {
+            if (size.component(context).equals(info.provider)) {
+                WidgetPreferences preferences = new WidgetPreferences(context);
+                renderWidget(context, manager, preferences, preferences.snapshot(), id, size.columns);
+                return;
+            }
+        }
+    }
+
+    private static void renderWidget(Context context, AppWidgetManager manager, WidgetPreferences preferences,
+            UsageData.Snapshot snapshot, int id, int capacity) {
+        WidgetSettings settings = new WidgetSettings(context, id);
+        List<WidgetStrip.Column> columns = WidgetStrip.columns(context, preferences, settings, snapshot);
+        RemoteViews views = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && WidgetStrip.hasCustomWidths(columns, capacity)
+                ? sizedWidgetViews(context, preferences, columns, id, capacity, manager.getAppWidgetOptions(id))
+                : widgetViews(context, preferences, columns, id, capacity, 0);
+        manager.updateAppWidget(id, views);
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private static RemoteViews sizedWidgetViews(Context context, WidgetPreferences preferences,
+            List<WidgetStrip.Column> columns, int id, int capacity, Bundle options) {
+        List<SizeF> sizes = BundleCompat.getParcelableArrayList(options, AppWidgetManager.OPTION_APPWIDGET_SIZES,
+                SizeF.class);
+        if (sizes != null && !sizes.isEmpty()) {
+            Map<SizeF, RemoteViews> variants = new LinkedHashMap<>();
+            for (SizeF size : sizes) {
+                if (size.getWidth() > 0 && size.getHeight() > 0) {
+                    variants.put(size, widgetViews(context, preferences, columns, id, capacity, size.getWidth()));
+                }
+                if (variants.size() == MAX_REMOTE_VIEWS_SIZES) {
+                    break;
+                }
+            }
+            if (!variants.isEmpty()) {
+                return new RemoteViews(variants);
+            }
+        }
+
+        int portraitWidth = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH);
+        int landscapeWidth = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH);
+        RemoteViews portrait = widgetViews(context, preferences, columns, id, capacity, portraitWidth);
+        return landscapeWidth > portraitWidth
+                ? new RemoteViews(widgetViews(context, preferences, columns, id, capacity, landscapeWidth), portrait)
+                : portrait;
     }
 
     static boolean hasWidgets(Context context) {
@@ -157,7 +232,7 @@ public class UsageWidget extends AppWidgetProvider {
     }
 
     private static RemoteViews widgetViews(Context context, WidgetPreferences preferences,
-            List<WidgetStrip.Column> columns, int id, int capacity) {
+            List<WidgetStrip.Column> columns, int id, int capacity, float launcherWidth) {
         boolean configured = preferences.connection().isConfigured();
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.usage_widget);
         PendingIntent tap = configured
@@ -168,7 +243,7 @@ public class UsageWidget extends AppWidgetProvider {
         views.setOnClickPendingIntent(R.id.widget_empty, tap);
         views.setOnClickPendingIntent(R.id.widget_status, tap);
         views.setOnClickPendingIntent(R.id.widget_more, tap);
-        WidgetStrip.render(context, views, columns, id, capacity);
+        WidgetStrip.render(context, views, columns, id, capacity, launcherWidth);
         setStatusViews(context, preferences, views, configured);
         return views;
     }

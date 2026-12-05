@@ -18,6 +18,21 @@ internal static class Pace
         return count;
     }
 
+    public static double? RequiredTogglHoursPerDay(TogglUsageData usage, double workingDaysRemaining)
+    {
+        if (usage.TargetCzk <= 0 || workingDaysRemaining <= 0 || usage.MonthResetsAt <= usage.MonthStart)
+            return null;
+
+        var workingDays = CountWorkingDays(usage.MonthStart, usage.MonthResetsAt.AddDays(-1));
+        if (workingDays == 0)
+            return null;
+
+        var impliedRate = usage.TargetCzk / (workingDays * 8.0);
+        var remaining = Math.Max(0, usage.TargetCzk - usage.EarnedCzk);
+        var requiredHours = remaining / (impliedRate * workingDaysRemaining);
+        return double.IsFinite(requiredHours) ? requiredHours : null;
+    }
+
     /// <summary>
     /// Working days remaining in the month, with the current day counted as a fraction
     /// based on what portion of the workday window (09:00–17:00 local) is still ahead.

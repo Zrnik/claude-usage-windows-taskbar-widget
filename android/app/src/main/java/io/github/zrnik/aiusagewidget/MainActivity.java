@@ -32,6 +32,7 @@ import com.journeyapps.barcodescanner.ScanOptions;
 
 import java.net.URISyntaxException;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
 import java.util.List;
 
 import org.json.JSONException;
@@ -71,16 +72,7 @@ public final class MainActivity extends Activity {
         preferences = new WidgetPreferences(this);
 
         ScrollView scroll = new ScrollView(this);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            scroll.setOnApplyWindowInsetsListener((view, windowInsets) -> {
-                Insets insets = windowInsets.getInsets(WindowInsets.Type.systemBars()
-                        | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
-                view.setPadding(insets.left, insets.top, insets.right, insets.bottom);
-                return windowInsets;
-            });
-        } else {
-            scroll.setFitsSystemWindows(true);
-        }
+        applyScrollInsets(scroll);
         LinearLayout content = verticalLayout();
         content.setPadding(dp(20), dp(12), dp(20), dp(24));
         content.setFocusableInTouchMode(true);
@@ -132,6 +124,10 @@ public final class MainActivity extends Activity {
             pin.setOnClickListener(view -> chooseWidgetSize(manager));
             content.addView(pin);
         }
+        Button configureWidget = new Button(this);
+        configureWidget.setText(R.string.configure_widgets);
+        configureWidget.setOnClickListener(view -> chooseWidget(manager));
+        content.addView(configureWidget);
 
         addHeading(content, R.string.display_heading);
         Switch hideEarnings = new Switch(this);
@@ -212,6 +208,28 @@ public final class MainActivity extends Activity {
                         manager.requestPinAppWidget(sizes[index].component(this), null, null))
                 .setNegativeButton(android.R.string.cancel, null)
                 .show();
+    }
+
+    private void chooseWidget(AppWidgetManager manager) {
+        List<Integer> ids = new ArrayList<>();
+        List<CharSequence> labels = new ArrayList<>();
+        for (UsageWidget.Size size : UsageWidget.Size.values()) {
+            for (int id : manager.getAppWidgetIds(size.component(this))) {
+                ids.add(id);
+                labels.add(getString(R.string.widget_instance, getString(size.title), id));
+            }
+        }
+        AlertDialog.Builder chooser = new AlertDialog.Builder(this).setTitle(R.string.configure_widgets);
+        if (ids.isEmpty()) {
+            chooser.setMessage(R.string.no_widgets).setPositiveButton(android.R.string.ok, null);
+        } else {
+            chooser.setItems(labels.toArray(new CharSequence[0]), (dialog, index) ->
+                    startActivity(new Intent(this, WidgetSettingsActivity.class)
+                            .setAction(AppWidgetManager.ACTION_APPWIDGET_CONFIGURE)
+                            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, ids.get(index))))
+                    .setNegativeButton(android.R.string.cancel, null);
+        }
+        chooser.show();
     }
 
     private void startPairing() {
@@ -420,6 +438,19 @@ public final class MainActivity extends Activity {
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
         return layout;
+    }
+
+    static void applyScrollInsets(ScrollView scroll) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            scroll.setOnApplyWindowInsetsListener((view, windowInsets) -> {
+                Insets insets = windowInsets.getInsets(WindowInsets.Type.systemBars()
+                        | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+                view.setPadding(insets.left, insets.top, insets.right, insets.bottom);
+                return windowInsets;
+            });
+        } else {
+            scroll.setFitsSystemWindows(true);
+        }
     }
 
     private void addHeading(LinearLayout layout, int label) {

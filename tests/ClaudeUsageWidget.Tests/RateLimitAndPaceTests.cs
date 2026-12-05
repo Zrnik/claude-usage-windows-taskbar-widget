@@ -48,6 +48,25 @@ public sealed class RateLimitAndPaceTests
         Assert.Equal(0, Pace.CountWorkingDays(to, from));
     }
 
+    [Theory]
+    [InlineData(8400, 2, 8.0)]
+    [InlineData(8400, 0.5, 32.0)]
+    [InlineData(9200, 1, 0.0)]
+    [InlineData(8400, 0, null)]
+    public void RequiredTogglHoursPerDay_UsesRemainingWorkdayCapacity(
+        double earnedCzk, double remainingWorkdays, double? expected)
+    {
+        var usage = new TogglUsageData
+        {
+            EarnedCzk = earnedCzk,
+            TargetCzk = 9200,
+            MonthStart = new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero),
+            MonthResetsAt = new DateTimeOffset(2027, 1, 1, 0, 0, 0, TimeSpan.Zero)
+        };
+
+        Assert.Equal(expected, Pace.RequiredTogglHoursPerDay(usage, remainingWorkdays));
+    }
+
     [Fact]
     public void WorkingDaysRemainingFractional_AccountsForWorkdayFractionAndFutureWeekdays()
     {
