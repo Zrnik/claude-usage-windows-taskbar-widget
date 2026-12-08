@@ -827,7 +827,7 @@ public partial class MainWindow : Window
             _popup.MouseLeave += (_, _) => HidePopup();
         }
         _popup.UpdateAndShowToggl(toggl.LastUsage, toggl.Client.LastError,
-            Left + GetPanelLeftOffset(toggl.Panel), Top);
+            Left + GetPanelLeftOffset(toggl.Panel), Top, () => toggl.Client.QuotaResetsAt);
     }
 
     private void ShowPopupForJira()
