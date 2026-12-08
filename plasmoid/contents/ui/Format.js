@@ -30,6 +30,32 @@ function resetTime(iso) {
     return days + "d " + hours + "h"
 }
 
+function parseIsoMs(iso) {
+    if (!iso)
+        return NaN
+    return new Date(String(iso).replace(/(\.\d{3})\d+/, "$1")).getTime()
+}
+
+function countdownTime(iso, nowMs) {
+    var targetMs = parseIsoMs(iso)
+    if (!isFinite(targetMs) || targetMs <= 86400000)
+        return ""
+    var now = isFinite(nowMs) ? nowMs : Date.now()
+    var diff = targetMs - now
+    if (!isFinite(diff) || diff <= 0)
+        return ""
+    var totalSeconds = Math.ceil(diff / 1000)
+    if (totalSeconds < 60)
+        return totalSeconds + "s"
+    var totalMinutes = Math.floor(totalSeconds / 60)
+    var seconds = totalSeconds % 60
+    if (totalMinutes < 60)
+        return totalMinutes + "m " + pad2(seconds) + "s"
+    var hours = Math.floor(totalMinutes / 60)
+    var minutes = totalMinutes % 60
+    return hours + "h " + pad2(minutes) + "m " + pad2(seconds) + "s"
+}
+
 function localDateTime(iso) {
     if (!iso)
         return ""

@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using ClaudeUsageWidget.Mobile;
+using System.Text.Json.Serialization;
 using ClaudeUsageWidgetProvider;
 
 var mobileToken = Environment.GetEnvironmentVariable("AI_USAGE_WIDGET_MOBILE_TOKEN");
@@ -253,7 +254,7 @@ internal sealed class DaemonRuntime : IMobileUsageSource
                 UpdateError = updateError,
                 Settings = SettingsStore.Instance.ToSnapshot(includeSecrets: false),
                 Accounts = _accounts.Select(a => AccountState.From(a.Client, a.Usage)).ToList(),
-                Toggl = ServiceState<TogglUsageData>.From("toggl", "Toggl Track", _togglUsage, _toggl.LastError),
+                Toggl = TogglServiceState.From(_togglUsage, _toggl.LastError, _toggl.QuotaResetsAt),
                 Jira = ServiceState<JiraUsageData>.From("jira", "JIRA", _jiraUsage, _jira.LastError),
                 KnownLabels = SettingsStore.Instance.GetKnownLabels().Select(x => new KnownLabel(x.Label, x.Display)).ToList()
             };
@@ -752,7 +753,7 @@ internal sealed class WidgetState
     public string? UpdateError { get; set; }
     public SettingsSnapshot Settings { get; set; } = new();
     public List<AccountState> Accounts { get; set; } = [];
-    public ServiceState<TogglUsageData> Toggl { get; set; } = new();
+    public TogglServiceState Toggl { get; set; } = new();
     public ServiceState<JiraUsageData> Jira { get; set; } = new();
     public List<KnownLabel> KnownLabels { get; set; } = [];
 }
@@ -777,7 +778,7 @@ internal sealed class AccountState
     };
 }
 
-internal sealed class ServiceState<T>
+internal class ServiceState<T>
 {
     public string Service { get; set; } = "";
     public string Label { get; set; } = "";
@@ -793,5 +794,23 @@ internal sealed class ServiceState<T>
         Usage = usage,
         LastError = error,
         History = service == "jira" ? JiraHistoryStore.Instance.GetLastDays(30) : null
+    };
+}
+
+internal sealed class TogglServiceState : ServiceState<TogglUsageData>
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? QuotaResetsAt { get; set; }
+
+    public static TogglServiceState From(TogglUsageData? usage, string? error, DateTimeOffset? quotaResetsAt) => new()
+    {
+        Service = "toggl",
+        Label = "Toggl Track",
+        Usage = usage,
+        LastError = error,
+        History = null,
+        QuotaResetsAt = !string.IsNullOrEmpty(error) && quotaResetsAt is { } resetAt && resetAt > DateTimeOffset.UtcNow
+            ? resetAt
+            : null
     };
 }

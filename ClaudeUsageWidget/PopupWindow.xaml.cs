@@ -6,6 +6,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
+using System.Windows.Threading;
 
 namespace ClaudeUsageWidgetProvider;
 
@@ -28,9 +29,17 @@ public partial class PopupWindow : Window
     private const uint SWP_NOSIZE = 0x0001;
     private const uint SWP_NOACTIVATE = 0x0010;
 
+    private DispatcherTimer? _togglCountdownTimer;
+
     public PopupWindow()
     {
         InitializeComponent();
+        IsVisibleChanged += (_, _) =>
+        {
+            if (!IsVisible)
+                StopTogglCountdownTimer();
+        };
+        Closed += (_, _) => StopTogglCountdownTimer();
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -84,6 +93,7 @@ public partial class PopupWindow : Window
     internal void UpdateAndShow(UsageData? data, string? errorMessage, string credentialPath,
         double widgetLeft, double widgetTop, string? accountKey = null, ServiceType service = ServiceType.Claude)
     {
+        StopTogglCountdownTimer();
         LimitsPanel.Children.Clear();
         AddPopupHeader(service, service switch
         {
@@ -287,6 +297,7 @@ public partial class PopupWindow : Window
     public void UpdateAndShowJira(JiraUsageData? data, string? errorMessage,
         double widgetLeft, double widgetTop)
     {
+        StopTogglCountdownTimer();
         LimitsPanel.Children.Clear();
         AddPopupHeader(ServiceType.Jira,
             data != null && !string.IsNullOrEmpty(data.ProjectKey) ? $"JIRA · {data.ProjectKey}" : "JIRA");
@@ -765,8 +776,9 @@ public partial class PopupWindow : Window
     }
 
     public void UpdateAndShowToggl(TogglUsageData? data, string? errorMessage,
-        double widgetLeft, double widgetTop)
+        double widgetLeft, double widgetTop, Func<DateTimeOffset?>? quotaResetsAtProvider = null)
     {
+        StopTogglCountdownTimer();
         LimitsPanel.Children.Clear();
         AddPopupHeader(ServiceType.Toggl, "TOGGL TRACK");
 
@@ -775,18 +787,23 @@ public partial class PopupWindow : Window
             BuildTogglPopup(data);
         }
 
+        TextBlock? errorBlock = null;
+        bool hasInitialCountdown = false;
         if (errorMessage != null)
         {
             if (LimitsPanel.Children.Count > 0)
                 AddSeparator();
-            LimitsPanel.Children.Add(new TextBlock
+            hasInitialCountdown = TryFormatQuotaCountdown(
+                errorMessage, quotaResetsAtProvider?.Invoke(), DateTimeOffset.UtcNow, out var initialCountdown);
+            errorBlock = new TextBlock
             {
-                Text = errorMessage,
+                Text = hasInitialCountdown ? $"{errorMessage} · Resets in {initialCountdown}" : errorMessage,
                 Foreground = new SolidColorBrush(Color.FromRgb(0xF4, 0x43, 0x36)),
                 FontSize = 9,
                 TextWrapping = TextWrapping.Wrap,
                 MaxWidth = 260
-            });
+            };
+            LimitsPanel.Children.Add(errorBlock);
         }
 
         AddSeparator();
@@ -820,6 +837,80 @@ public partial class PopupWindow : Window
         helper.EnsureHandle();
         SetWindowPos(helper.Handle, HwndTopmost, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         Show();
+
+        if (errorBlock != null && errorMessage != null && hasInitialCountdown)
+        {
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            timer.Tick += (_, _) =>
+            {
+                if (!IsVisible)
+                {
+                    StopTogglCountdownTimer();
+                    return;
+                }
+
+                double previousHeight = ActualHeight;
+                if (TryFormatQuotaCountdown(errorMessage, quotaResetsAtProvider?.Invoke(), DateTimeOffset.UtcNow, out var countdown))
+                {
+                    errorBlock.Text = $"{errorMessage} · Resets in {countdown}";
+                }
+                else
+                {
+                    errorBlock.Text = errorMessage;
+                    StopTogglCountdownTimer();
+                }
+
+                UpdateLayout();
+                if (Math.Abs(ActualHeight - previousHeight) > 0.5)
+                    Top = widgetTop - ActualHeight - 4;
+            };
+            _togglCountdownTimer = timer;
+            timer.Start();
+        }
+    }
+
+    private void StopTogglCountdownTimer()
+    {
+        _togglCountdownTimer?.Stop();
+        _togglCountdownTimer = null;
+    }
+
+    private static bool TryFormatQuotaCountdown(string errorMessage, DateTimeOffset? quotaResetsAt, DateTimeOffset now, out string countdown)
+    {
+        countdown = "";
+        if (!errorMessage.Contains("rate limit", StringComparison.OrdinalIgnoreCase) ||
+            quotaResetsAt is not { } resetsAt ||
+            !RateLimitEntry.HasValidReset(resetsAt))
+        {
+            return false;
+        }
+
+        var remaining = resetsAt - now;
+        if (remaining <= TimeSpan.Zero)
+            return false;
+
+        long totalSeconds = (long)Math.Ceiling(remaining.TotalSeconds);
+        if (totalSeconds <= 0)
+            return false;
+
+        if (totalSeconds < 60)
+        {
+            countdown = $"{totalSeconds}s";
+            return true;
+        }
+
+        long totalMinutes = totalSeconds / 60;
+        long seconds = totalSeconds % 60;
+        if (totalMinutes < 60)
+        {
+            countdown = $"{totalMinutes}m {seconds:00}s";
+            return true;
+        }
+
+        long hours = totalMinutes / 60;
+        long minutes = totalMinutes % 60;
+        countdown = $"{hours}h {minutes:00}m {seconds:00}s";
+        return true;
     }
 
     private void BuildTogglPopup(TogglUsageData data)

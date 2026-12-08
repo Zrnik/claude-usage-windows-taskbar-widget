@@ -1,13 +1,40 @@
 import QtQuick
+import QtQuick.Window
 import "Format.js" as Format
 
 Column {
     id: root
     property var service: null
     property var daemonState: null
+    property double nowMs: Date.now()
     property bool incognito: daemonState && daemonState.settings ? daemonState.settings.incognitoMode : false
+    readonly property bool popupActive: root.visible && Window.visibility !== Window.Hidden
+    readonly property string errorMessage: root.service && root.service.lastError ? String(root.service.lastError) : ""
+    readonly property bool hasError: root.errorMessage.length > 0
+    readonly property string quotaResetsAtIso: root.service && root.service.quotaResetsAt ? String(root.service.quotaResetsAt) : ""
+    readonly property bool isRateLimitError: root.errorMessage.toLowerCase().indexOf("rate limit") >= 0
+    readonly property string quotaCountdown: root.hasError && root.isRateLimitError
+        ? Format.countdownTime(root.quotaResetsAtIso, root.nowMs)
+        : ""
+    readonly property bool hasQuotaCountdown: root.quotaCountdown.length > 0
+    readonly property string displayErrorText: root.hasQuotaCountdown
+        ? root.errorMessage + " · Resets in " + root.quotaCountdown
+        : root.errorMessage
     width: 260
     spacing: 0
+
+    onPopupActiveChanged: {
+        if (root.popupActive)
+            root.nowMs = Date.now()
+    }
+    onQuotaResetsAtIsoChanged: root.nowMs = Date.now()
+
+    Timer {
+        interval: 1000
+        repeat: true
+        running: root.popupActive && root.hasQuotaCountdown
+        onTriggered: root.nowMs = Date.now()
+    }
 
     Row {
         width: parent.width
@@ -94,10 +121,10 @@ Column {
     Text { text: "MONTH PROGRESS"; color: Style.muted; font.pixelSize: 9; height: 14 }
     TogglMonthChart { width: parent.width; data: usage() }
 
-    Rectangle { width: parent.width; height: 1; color: Style.separator; visible: service && service.lastError }
+    Rectangle { width: parent.width; height: 1; color: Style.separator; visible: root.hasError }
     Text {
         width: parent.width
-        text: service && service.lastError ? service.lastError : ""
+        text: root.displayErrorText
         color: Style.red
         font.pixelSize: 9
         wrapMode: Text.Wrap

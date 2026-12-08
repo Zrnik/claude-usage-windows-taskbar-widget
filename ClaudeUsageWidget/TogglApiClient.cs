@@ -49,10 +49,14 @@ internal sealed class TogglApiClient : IDisposable
 
     private static readonly TimeSpan FetchInterval = TimeSpan.FromMinutes(5);
     private const string BaseUrl = "https://api.track.toggl.com/api/v9";
+    private const string QuotaResetsInHeader = "X-Toggl-Quota-Resets-In";
     internal const string AccountKey = "toggl";
+
+    private sealed record QuotaDeadline(string ApiKey, DateTimeOffset ResetsAt);
 
     private DateTimeOffset _lastFetchTime = DateTimeOffset.MinValue;
     private TogglUsageData? _cachedUsage;
+    private QuotaDeadline? _quotaDeadline;
 
     public TogglApiClient()
     {
@@ -120,14 +124,32 @@ internal sealed class TogglApiClient : IDisposable
 
     public string? LastError { get; private set; }
 
+    public DateTimeOffset? QuotaResetsAt
+    {
+        get
+        {
+            var deadline = Volatile.Read(ref _quotaDeadline);
+            return deadline != null &&
+                   !string.IsNullOrWhiteSpace(deadline.ApiKey) &&
+                   string.Equals(deadline.ApiKey, SettingsStore.Instance.TogglApiKey, StringComparison.Ordinal)
+                ? deadline.ResetsAt
+                : null;
+        }
+    }
+
     public async Task<TogglUsageData?> GetUsageAsync(bool forceRefresh = false)
     {
         var settings = SettingsStore.Instance;
-        if (string.IsNullOrWhiteSpace(settings.TogglApiKey))
+        var apiKey = settings.TogglApiKey;
+        if (string.IsNullOrWhiteSpace(apiKey))
         {
             LastError = "Toggl API key not set";
+            _quotaDeadline = null;
             return null;
         }
+
+        if (_quotaDeadline is { } deadline && !string.Equals(deadline.ApiKey, apiKey, StringComparison.Ordinal))
+            _quotaDeadline = null;
 
         if (!forceRefresh && _cachedUsage != null &&
             DateTimeOffset.UtcNow - _lastFetchTime < FetchInterval)
@@ -137,10 +159,11 @@ internal sealed class TogglApiClient : IDisposable
 
         try
         {
-            var usage = await FetchUsageAsync(settings);
+            var usage = await FetchUsageAsync(settings, apiKey);
             if (usage != null)
             {
                 LastError = null;
+                _quotaDeadline = null;
                 _cachedUsage = usage;
                 _lastFetchTime = DateTimeOffset.UtcNow;
             }
@@ -149,21 +172,24 @@ internal sealed class TogglApiClient : IDisposable
         catch (HttpRequestException ex)
         {
             LastError = ex.Message;
+            _quotaDeadline = null;
             return _cachedUsage;
         }
         catch (TaskCanceledException)
         {
             LastError = "Toggl request timed out";
+            _quotaDeadline = null;
             return _cachedUsage;
         }
         catch (Exception ex)
         {
             LastError = ex.Message;
+            _quotaDeadline = null;
             return _cachedUsage;
         }
     }
 
-    private async Task<TogglUsageData?> FetchUsageAsync(SettingsStore settings)
+    private async Task<TogglUsageData?> FetchUsageAsync(SettingsStore settings, string apiKey)
     {
         var now = DateTimeOffset.Now;
         var monthStart = new DateTimeOffset(now.Year, now.Month, 1, 0, 0, 0, now.Offset);
@@ -174,18 +200,21 @@ internal sealed class TogglApiClient : IDisposable
 
         using var request = new HttpRequestMessage(HttpMethod.Get,
             $"{BaseUrl}/me/time_entries?start_date={Uri.EscapeDataString(startIso)}&end_date={Uri.EscapeDataString(endIso)}");
-        AddAuth(request, settings.TogglApiKey);
+        AddAuth(request, apiKey);
 
-        var response = await Http.SendAsync(request);
+        using var response = await Http.SendAsync(request);
         if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized ||
             response.StatusCode == System.Net.HttpStatusCode.Forbidden)
         {
             LastError = "Invalid Toggl API key";
+            _quotaDeadline = null;
             return null;
         }
         if ((int)response.StatusCode == 402)
         {
             LastError = "Toggl API rate limit exceeded (30/h)";
+            var resetsAt = TryParseQuotaResetsAt(response, DateTimeOffset.UtcNow);
+            _quotaDeadline = resetsAt.HasValue ? new QuotaDeadline(apiKey, resetsAt.Value) : null;
             return null;
         }
         response.EnsureSuccessStatusCode();
@@ -195,10 +224,11 @@ internal sealed class TogglApiClient : IDisposable
         if (arr == null)
         {
             LastError = "Unexpected Toggl response";
+            _quotaDeadline = null;
             return null;
         }
 
-        var projectNames = await LoadProjectNamesAsync(settings.TogglApiKey);
+        var projectNames = await LoadProjectNamesAsync(apiKey);
 
         var perProject = new Dictionary<long, (double Hours, string Name, string? Client)>();
         var perDay = new Dictionary<DateTime, (double Hours, double Earned)>();
@@ -379,6 +409,33 @@ internal sealed class TogglApiClient : IDisposable
         {
             return (false, ex.Message);
         }
+    }
+
+    internal static DateTimeOffset? TryParseQuotaResetsAt(HttpResponseMessage response, DateTimeOffset utcNow)
+    {
+        if ((int)response.StatusCode != 402 ||
+            !response.Headers.TryGetValues(QuotaResetsInHeader, out var values))
+            return null;
+
+        using var enumerator = values.GetEnumerator();
+        if (!enumerator.MoveNext())
+            return null;
+
+        var raw = enumerator.Current;
+        if (enumerator.MoveNext())
+            return null;
+
+        const System.Globalization.NumberStyles style =
+            System.Globalization.NumberStyles.AllowLeadingWhite |
+            System.Globalization.NumberStyles.AllowTrailingWhite;
+        if (!int.TryParse(raw, style, System.Globalization.CultureInfo.InvariantCulture, out var seconds) ||
+            seconds < 0 ||
+            utcNow > DateTimeOffset.MaxValue.AddSeconds(-seconds))
+        {
+            return null;
+        }
+
+        return utcNow.AddSeconds(seconds);
     }
 
     private static void AddAuth(HttpRequestMessage request, string apiKey)
